@@ -32,6 +32,14 @@
 /** 12 位 ADC 量化级数 */
 #define BMS_BATTERY_ADC_FULL_SCALE               4095U
 
+/** ADC 参考电压，单位 V */
+#define BMS_ADC_REF_VOLTAGE                      3.3
+
+/** vout 参考电压，单位 V */
+#define BMS_ADC_VOUT_VOLTAGE                     5.0
+
+/** vout 参考电压，单位 V */
+#define BMS_VOUT_EFFICIENCY                      0.9
 
 /* battery voltage conversion --------------------------------------------------------------------------------------------*/
 
@@ -39,11 +47,8 @@
 #define BMS_BATTERY_VREFINT_V                    1.2155f
 
 /** 电池电压换算分子，单位 V·ADC码值；固定参数由编译器提前计算 */
-#define BMS_BATTERY_VOLTAGE_NUMERATOR            \
-                                                ((double)BMS_BATTERY_VREFINT_V * \
-                                                 (double)BMS_BATTERY_ADC_FULL_SCALE)
-
-
+#define BMS_BATTERY_VOLTAGE_NUMERATOR            ((double)BMS_BATTERY_VREFINT_V * (double)BMS_BATTERY_ADC_FULL_SCALE)										 
+												 
 /* battery current conversion --------------------------------------------------------------------------------------------*/
 
 /** PGA2 零电流输出占 VCCA 的比例 */
@@ -78,15 +83,12 @@
 /** USB 电压采样下分压电阻，单位 Ω */
 #define BMS_USB_R_DOWN                           100000.0
 
-/** USB ADC 参考电压，单位 V */
-#define BMS_USB_ADC_REF_VOLTAGE                  3.3
-
 /** USB 输入电压恢复倍率 */
 #define BMS_USB_ADC_DIV_RATIO                    ((BMS_USB_R_UP + BMS_USB_R_DOWN) / BMS_USB_R_DOWN)
 
 /** USB ADC 码值到 VBUS 电压的换算系数，单位 V/ADC码值 */
 #define BMS_USB_ADC_TO_VBUS_V                    \
-                                                 ((BMS_USB_ADC_REF_VOLTAGE * BMS_USB_ADC_DIV_RATIO) / \
+                                                 ((BMS_ADC_REF_VOLTAGE * BMS_USB_ADC_DIV_RATIO) / \
                                                  (double)BMS_BATTERY_ADC_FULL_SCALE) * 1.106936
 
 
@@ -100,6 +102,8 @@ typedef enum
     BMS_ADC_CURRENT = 0,          /**< 电池电流 PGA2 ADC */
     BMS_ADC_VOLTAGE,              /**< VREFINT ADC，用于反算电池电压 */
     BMS_ADC_USB_VOLTAGE,          /**< USB 输入电压 ADC */
+	BMS_ADC_FAN,                  /**< 风机电流 ADC */
+	BMS_ADC_MIST,                 /**< 雾化片电流 ADC */
     BMS_ADC_NUM                   /**< BMS ADC 通道总数 */
 } bms_adc_t;
 
@@ -185,6 +189,23 @@ double bms_battery_voltage(uint32_t vrefAdc);
 double bms_battery_current(uint32_t pgaAdc, double vbat);
 
 
+/** 电流标定偏移，单位为整数 ADC 码；由标定接口更新，仅保存在 RAM。 */
+extern int offect;
+
+/*******************************************************************************
+//  Function   : bms_battery_current_calibrate
+//  Description: 根据原始 ADC、电池电压及标定电流反算并更新 offect
+//  Param      : pgaAdc - 未叠加偏移的原始 PGA2 ADC 采样值
+//               vbat - 同次采样对应的电池电压，单位 V
+//               current_ma - 标定电流，单位 mA，符号与 bms_battery_current() 一致
+//  Return     : true：标定成功；false：输入无效或目标超量程，offect 保持不变
+//  Others     : 电流稳定后调用一次；零电流标定传 0.0；偏移按最近整数码取整，
+//               半码时远离零；替换旧偏移，不累计，不保存至 Flash
+//  Author     : Chen Liang 2026-11-23
+*******************************************************************************/
+bool bms_battery_current_calibrate(uint32_t pgaAdc, double vbat, double current_ma);
+
+
 /*******************************************************************************
 //  Function   : bms_usb_in_voltage
 //  Description: 根据 USB ADC 采样值计算 VBUS 输入电压
@@ -194,6 +215,28 @@ double bms_battery_current(uint32_t pgaAdc, double vbat);
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
 double bms_usb_in_voltage(uint32_t usbAdc);
+
+/*******************************************************************************
+//  Function   : bms_fan_battery_current
+//  Description: 根据 AD_Motor 平均采样值估算风机消耗的电池电流
+//  Param      :   fan_adc     AD_FAN 平均 ADC 值
+                   battery_v   实时电池电压，单位 V
+//  Return     : 风机对应的电池放电电流，单位 mA
+//  Others     : 根据 ADC 参考电压及外部分压比例恢复实际 VBUS 电压
+//  Author     : Chen Liang 2026-10-15
+*******************************************************************************/
+double bms_fan_battery_current(uint32_t fan_adc, double battery_v);
+
+/*******************************************************************************
+//  Function   : bms_mist_battery_current
+//  Description: 根据 AD_Motor 平均采样值估算风机消耗的电池电流
+//  Param      :   motor_adc   AD_Motor 平均 ADC 值
+                   battery_v   实时电池电压，单位 V
+//  Return     : 风机对应的电池放电电流，单位 mA
+//  Others     : 根据 ADC 参考电压及外部分压比例恢复实际 VBUS 电压
+//  Author     : Chen Liang 2026-10-15
+*******************************************************************************/
+double bms_mist_battery_current(uint32_t mist_adc, double battery_v);
 
 /*******************************************************************************
 //  Function   : bms_battery_state

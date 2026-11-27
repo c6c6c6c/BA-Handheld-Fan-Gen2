@@ -35,7 +35,7 @@
  *        当电池电压低于配置阈值时，可触发欠压保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_BATTERY_LOW_V            0.0f
+#define PROTECT_BATTERY_LOW_V            3.0f
 
 /**
  * @brief 电池过压保护阈值
@@ -43,7 +43,8 @@
  *        当电池电压高于配置阈值时，可触发过压保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_BATTERY_HIGH_V           0.0f
+#define PROTECT_BATTERY_HIGH_V                   4.25f
+#define PROTECT_BATTERY_HIGH_RELIEVE_V           4.21f
 
 /**
  * @brief USB 输入欠压保护阈值
@@ -59,7 +60,7 @@
  *        当 USB 输入电压高于配置阈值时，可触发过压保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_USB_HIGH_V               0.0f
+#define PROTECT_USB_HIGH_V               5.9f
 
 /**
  * @brief 主控板 NTC 过温保护阈值
@@ -67,7 +68,7 @@
  *        例如 650 表示 65.0°C。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_TEMP_HIGH_DECI_C         0
+#define PROTECT_TEMP_HIGH_DECI_C         590
 
 /**
  * @brief 电池过流保护阈值
@@ -76,7 +77,7 @@
  *        因此充电及放电电流均可能触发该保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_CURRENT_HIGH_MA          0.0f
+#define PROTECT_CURRENT_HIGH_MA          3000.0
 
 /**
  * @brief 软件保护支持的故障位数量
@@ -91,7 +92,7 @@
  *        当前配置为 10ms。
  *        具体用法及恢复条件由 app_protect.c 实现。
  */
-#define PROTECT_RECOVER_TIME_MS          10U
+#define PROTECT_RECOVER_TIME_MS          2000U
 
 /**
  * @brief 实时故障确认时间
@@ -100,7 +101,7 @@
  *        可将其确认为有效故障。
  *        当前配置为 3ms。
  */
-#define PROTECT_DETECT_TIME_MS           3U
+#define PROTECT_DETECT_TIME_MS           1500U
 
 
 /* Typedef -----------------------------------------------------------------------------------------------------------*/

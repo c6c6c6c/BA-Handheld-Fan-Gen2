@@ -52,8 +52,18 @@ static bool protect_batteryLow_check(float voltage_v)
 *******************************************************************************/
 static bool protect_batteryHigh_check(float voltage_v)
 {
-    return (PROTECT_BATTERY_HIGH_V > 0.0f) &&
-           (voltage_v >= PROTECT_BATTERY_HIGH_V);
+	if(PROTECT_BATTERY_HIGH_V == 0.0f)return false;
+	
+	if(System.fault_real.bit.batteryHigh == false && voltage_v >= PROTECT_BATTERY_HIGH_V)
+	{
+		return true;
+	}
+	else if(System.fault_real.bit.batteryHigh == true && voltage_v <= PROTECT_BATTERY_HIGH_RELIEVE_V)
+	{
+		return false;
+	}
+	
+	return System.fault_real.bit.batteryHigh;
 }
 
 
@@ -357,28 +367,6 @@ static void app_protect_check(void)
 }
 
 
-/*******************************************************************************
-//  Function   : app_protect_logic
-//  Description: 执行 APP 软件故障保护控制逻辑
-//  Param      : None
-//  Return     : None
-//  Others     : 预留故障处理及保护联锁接口；
-//               后续可根据实时故障和保持故障控制风扇、
-//               雾化片、BMS 电源通路及其他受保护负载；
-//               当前函数尚未实现具体保护动作
-//  Author     : Chen Liang 2026-10-16
-*******************************************************************************/
-static void app_protect_logic(void)
-{
-	protect_fault_t *fault = &System.fault_hold;
-	
-	if(fault->bit.usbHigh || fault->bit.usbLow)
-	{
-		System.io_logic.bit.vin_ctrl = true;
-	}
-}
-
-
 /* Exported functions ------------------------------------------------------------------------------------------------*/
 
 /*******************************************************************************
@@ -396,7 +384,4 @@ void app_protect_task(void)
 {
     /* 检测并更新实时故障和保持故障。 */
     app_protect_check();
-
-    /* 根据故障状态执行应用层保护控制。 */
-    app_protect_logic();
 }

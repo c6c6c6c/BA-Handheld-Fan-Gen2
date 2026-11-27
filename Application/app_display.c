@@ -269,9 +269,7 @@ static void app_display_fanmode(uint8_t fanmode)
 *******************************************************************************/
 static bool power_off_charging_detection()
 {
-    if(System.logic.power     == 0 
-    && System.logic.fan_mode  == FAN_MODE_0
-    && System.logic.mist_duty == 0
+    if(!System.logic.power
     && System.logic.usb_present
     && ((bms_battery.state == BAT_STATE_FULL) || (bms_battery.state == BAT_STATE_CHARGING)))
     {
@@ -307,18 +305,18 @@ static bool power_off_low_battery_detection()
 *******************************************************************************/
 static void app_display_logic(void)
 {
-    static timer_base_t _timer = {0};
+    static timer_base_t _timer     = {0};
 	static timer_base_t _timer_soc = {0};
 
     if (System.logic.power)
     {
         /* 更新风机及雾化功能图标。 */
         display.bit.percentageIcon = false;
-        display.bit.fanIcon        = (System.logic.fan_mode != 0U);
+        display.bit.fanIcon        = (System.logic.fan_mode  != 0U);
         display.bit.mist           = (System.logic.mist_duty != 0U);
 
         /* 长按风机或雾化按键时显示当前 SOC。 */
-        if ((botton_getEvent(BUTTON_ITEM_FAN) == BUTTON_EVENT_LONG_PRESS_HOLD) 
+        if ((botton_getEvent(BUTTON_ITEM_FAN)  == BUTTON_EVENT_LONG_PRESS_HOLD) 
 		||  (botton_getEvent(BUTTON_ITEM_MIST) == BUTTON_EVENT_LONG_PRESS_HOLD))
         {
             /* 使用 SOC 四舍五入结果更新数字显示缓存。 */

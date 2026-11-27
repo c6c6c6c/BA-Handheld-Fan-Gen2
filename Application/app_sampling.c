@@ -54,6 +54,8 @@ void bsp_adc_ChannelConvCpltCallback(volatile uint32_t *Value, uint16_t Size)
     adcDat[BMS_ADC_CURRENT]     = Value[ADC_CH_PGA2];
     adcDat[BMS_ADC_VOLTAGE]     = Value[ADC_CH_VREFINT];
     adcDat[BMS_ADC_USB_VOLTAGE] = Value[ADC_CH_USB];
+	adcDat[BMS_ADC_FAN]         = Value[ADC_CH_MOTOR];
+    adcDat[BMS_ADC_MIST]        = Value[ADC_CH_WH];
 
     sample_accum_push(adcDat);
 

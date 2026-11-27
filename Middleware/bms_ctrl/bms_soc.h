@@ -14,12 +14,17 @@
 
 #include "bms_config.h"
 
-/** 默认 OCV-SOC 曲线中的单个标定点。 */
+
+/**
+ * @brief 电池 OCV-SOC 及参考充电电流映射点
+ */
 typedef struct
 {
-    float    voltage_v;     /**< 单节电芯开路电压，单位 V */
-    uint16_t soc_permille;  /**< SOC 千分比：1000 对应 100% */
+    float    voltage_v;          /**< 电池开路电压，单位 V */
+    uint16_t soc_permille;       /**< SOC 千分比，范围 0~1000 */
+    uint16_t charge_current_ma;  /**< 参考充电电流，单位 mA */
 } BmsSocOcvPoint;
+
 
 /*******************************************************************************
 //  Function   : bms_soc_from_ocv
@@ -62,4 +67,15 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms);
 //  Author     : Chen Liang 2026-10-16
 ***********************************************************************************************************************/
 float bms_soc_abs(float value);
+
+/*******************************************************************************
+ //  Function   : bms_soc_get_charge_current
+ //  Description: 根据 SOC 查询参考充电电流，采用线性插值
+ //  Param      : soc - 当前 SOC，单位千分比，范围 0~1000
+ //  Return     : 参考充电电流，单位 mA
+ //  Others     : SOC 低于表格下限时返回首项电流；
+ //               SOC 高于表格上限时返回末项电流；
+ //               位于两个标定点之间时进行线性插值
+*******************************************************************************/
+float bms_soc_get_charge_current(uint16_t soc);
 #endif /* BMS_SOC_H */

@@ -141,6 +141,11 @@ void btn_mist_event(button_event_t event, uint16_t triggerInterval)
         case BUTTON_EVENT_SHORT_PRESS_RELEASE:
             /* 短按释放时切换雾化功能状态。 */
             Cnt = triggerInterval;
+			
+			if(System.logic.mist_mode == MIST_MODE_CLOSE)
+			{
+				System.logic.mistTimes = 0;
+			}
 
             System.logic.mist_mode ++;
             System.logic.mist_mode   %= MIST_MODE_NUM;
@@ -165,20 +170,29 @@ void btn_mist_event(button_event_t event, uint16_t triggerInterval)
 *******************************************************************************/
 void btn_power_event(void)
 {
-	static uint16_t first = 0;
+	static uint16_t first       = 0;
+    static bool     IsAllowRead = true;
 	
 	if(first < 2000 || bms_battery.soc_Init == false)
 	{
-		System.logic.power = 0;
+		System.logic.power    = 0;
 		System.logic.save_flg = false;
 		first++;
+        if(botton_getCurrState(BUTTON_ITEM_POWER) != BUTTON_PRESS && first > 50)
+        {
+            IsAllowRead = false;
+        }
+
 		return;
 	}
 	else
 	{
 		if(System.logic.save_flg == false)
 		{
-			app_logic_Restore();
+            if(IsAllowRead)
+            {
+			    app_logic_Restore();
+            }
 			System.logic.save_flg = true;
 		}
 	}
@@ -291,11 +305,16 @@ void app_dev_logic(void)
         if (System.logic.mist_duty != 0)
         {
             System.logic.mistTimes++;
+			if(System.logic.mistTimes >= 60000 * 40)
+			{
+				System.logic.mist_mode = MIST_MODE_CLOSE;
+			}
         }
     }
 
     /* 同步目标风扇运行档位。 */
     fan_set_speedmode(System.logic.fan_mode);
+	app_mist_setMode(System.logic.mist_mode);
 
     /* 保存当前电源状态，供下一次检测状态变化。 */
     System.logic.lastpower = System.logic.power;
@@ -575,6 +594,8 @@ static void fan_run_fault_check()
         }
 	}
 }
+
+
 
 /*******************************************************************************
 //  Function   : app_logic_fan

@@ -87,7 +87,13 @@ typedef struct
     double                  usb_in_v;                   /**< usb输入电压，单位 V */
     double                  voltage_v;                  /**< 电池电压，单位 V */
     double                  current_ma;                 /**< 电池电流，单位 mA */
-
+	
+    double                  fan_current_ma;             /**< 风机电流，单位 mA */
+    double                  mist_current_ma;            /**< 雾化片电流，单位 mA */
+    double                  system_current_ma;          /**< 系统电流，单位 mA */
+    double                  load_current_ma;            /**< 系统电流，单位 mA */
+	double                  charge_current_ma;            /**< 系统电流，单位 mA */
+	
     battery_soc_t           soc_info;                    /**< soc 参数 */
 
 } bms_battery_t;

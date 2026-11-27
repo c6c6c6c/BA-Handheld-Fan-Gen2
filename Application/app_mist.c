@@ -27,7 +27,7 @@
  * @note  保存追频算法的配置、工作状态、目标频率及采样信息。
  */
 mist_ctrl_t mist_ctrl;
-
+mist_t      mist;
 
 /* Private functions -------------------------------------------------------------------------------------------------*/
 
@@ -95,6 +95,7 @@ void app_mist_Init(void)
 
     /* 将 PWM 占空比设置为 0，关闭雾化片有效输出。 */
     bsp_tim16_ch1_pwm_setduty(0);
+	mist.runMode = MIST_MODE_CLOSE;
 }
 
 
@@ -163,13 +164,13 @@ void app_mist_1ms_task(void)
      * 脉冲雾化和关闭模式均不执行追频算法，
      * 避免追频控制器继续修改 PWM 参数。
      */
-    if (System.logic.mist_mode != MIST_MODE_CONTINUE)
+    if (mist.runMode != MIST_MODE_CONTINUE)
     {
         app_mist_stop();
     }
 
     /* 根据当前雾化工作模式执行对应控制。 */
-    switch ((uint8_t)System.logic.mist_mode)
+    switch ((uint8_t)mist.runMode)
     {
         case MIST_MODE_PULSATING:
         {
@@ -246,4 +247,26 @@ void app_mist_1ms_task(void)
             old_duty = System.logic.mist_duty;
         }
     }
+}
+
+/*******************************************************************************
+//  Function   : app_mist_1ms_task
+//  Description: 执行雾化片 PWM 控制及自动追频 1ms 周期任务
+//  Param      : None
+//  Return     : None
+//  Others     : 根据雾化工作模式执行对应控制逻辑；
+//               PULSATING 模式使用固定频率及周期性占空比控制；
+//               CONTINUE 模式通过 ADC 采样值执行自动追频；
+//               CLOSE 模式关闭 PWM 占空比并清零雾化时间；
+//               当目标频率或占空比发生变化时更新 TIM16 PWM；
+//               仅在硬件配置成功后保存最新 PWM 参数
+//  Author     : Leo Chen 2026-10-21
+*******************************************************************************/
+void app_mist_setMode(mist_mode_enum_t mode)
+{	
+	if(mode >= MIST_MODE_NUM)
+	{
+		mode = MIST_MODE_CLOSE;
+	}
+	mist.runMode = mode;
 }

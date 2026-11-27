@@ -10,26 +10,46 @@
 #include <float.h>
 
 
-/*
- * 默认 OCV-SOC 标定曲线。
+
+/**
+ * @brief 默认电池 OCV-SOC 及充电电流映射表
+ * @note  voltage_v          : 电池开路电压，单位 V
+ *        soc_permille       : SOC 千分比，范围 0~1000
+ *        charge_current_ma  : 参考充电电流，单位 mA
  *
- * voltage_v   : 静置状态下的单节电池开路电压，单位 V
- * soc_permille: SOC 千分比，1000 表示 100.0%
+ *        SOC 数据保持原有标定值不变。
+ *        充电电流根据前述充电测试曲线插值估算。
+ *        低于 3.0V 时按涓流充电约 250mA 处理。
  *
- * 注意：
- * 1. 当前曲线仅用于估算参考，量产前应使用实际电芯测试数据重新标定。
- * 2. OCV 只适合在电池充分静置、端电压稳定后用于 SOC 修正。
- * 3. 不应直接使用大电流充放电状态下的端电压作为 OCV。
+ *        注意：充电电流对应的是充电状态下的端电压，
+ *        与静置 OCV 并不严格对应，仅作为参考。
  */
 static const BmsSocOcvPoint s_ocv_table[] =
 {
-    {2.9200f,    0U}, {3.2000f,   50U}, {3.3250f,  100U}, {3.3650f,  150U},
-    {3.4150f,  200U}, {3.4550f,  250U}, {3.5000f,  300U}, {3.5600f,  350U},
-    {3.6100f,  400U}, {3.6600f,  450U}, {3.7000f,  500U}, {3.7600f,  550U},
-    {3.8100f,  600U}, {3.8800f,  650U}, {3.9500f,  700U}, {3.9650f,  750U},
-    {4.0350f,  800U}, {4.0700f,  850U}, {4.0850f,  900U}, {4.1000f,  950U},
-    {4.1500f, 1000U}
+    /* Voltage    SOC     Charge(mA) */
+    {2.9200f,      0U,     2400U},
+    {3.2000f,     50U,     2400U},
+    {3.3250f,    100U,     2395U},
+    {3.3650f,    150U,     2394U},
+    {3.4150f,    200U,     2394U},
+    {3.4550f,    250U,     2394U},
+    {3.5000f,    300U,     2394U},
+    {3.5600f,    350U,     2393U},
+    {3.6100f,    400U,     2394U},
+    {3.6600f,    450U,     2396U},
+    {3.7000f,    500U,     2397U},
+    {3.7600f,    550U,     2399U},
+    {3.8100f,    600U,     2400U},
+    {3.8800f,    650U,     2376U},
+    {3.9500f,    700U,     2268U},
+    {3.9650f,    750U,     2234U},
+    {4.0350f,    800U,     2089U},
+    {4.0700f,    850U,     2013U},
+    {4.0850f,    900U,     1978U},
+    {4.1000f,    950U,     1943U},
+    {4.1500f,   1000U,     1797U}
 };
+
 
 #define BMS_SOC_OCV_POINT_COUNT    (sizeof(s_ocv_table) / sizeof(s_ocv_table[0]))
 
@@ -245,6 +265,59 @@ float bms_soc_from_ocv(float voltage_v)
 }
 
 
+/*******************************************************************************
+ //  Function   : bms_soc_get_charge_current
+ //  Description: 根据 SOC 查询参考充电电流，采用线性插值
+ //  Param      : soc - 当前 SOC，单位千分比，范围 0~1000
+ //  Return     : 参考充电电流，单位 mA
+ //  Others     : SOC 低于表格下限时返回首项电流；
+ //               SOC 高于表格上限时返回末项电流；
+ //               位于两个标定点之间时进行线性插值
+*******************************************************************************/
+float bms_soc_get_charge_current(uint16_t soc)
+{
+    uint32_t i;
+    const uint32_t count =
+        sizeof(s_ocv_table) / sizeof(s_ocv_table[0]);
+
+    /* SOC 低于最小标定点。 */
+    if (soc <= s_ocv_table[0].soc_permille)
+    {
+        return (float)s_ocv_table[0].charge_current_ma;
+    }
+
+    /* SOC 高于最大标定点。 */
+    if (soc >= s_ocv_table[count - 1U].soc_permille)
+    {
+        return (float)s_ocv_table[count - 1U].charge_current_ma;
+    }
+
+    /* 查找 SOC 所属区间，并计算线性插值。 */
+    for (i = 1U; i < count; i++)
+    {
+        if (soc <= s_ocv_table[i].soc_permille)
+        {
+            const BmsSocOcvPoint *p0 = &s_ocv_table[i - 1U];
+            const BmsSocOcvPoint *p1 = &s_ocv_table[i];
+
+            uint16_t soc_diff =
+                p1->soc_permille - p0->soc_permille;
+
+            if (soc_diff == 0U)
+            {
+                return (float)p0->charge_current_ma;
+            }
+
+            return  (float)p0->charge_current_ma + 
+				   ((float)p1->charge_current_ma - (float)p0->charge_current_ma) *
+                   ((float)(soc - p0->soc_permille) / (float)soc_diff);
+        }
+    }
+
+    return (float)s_ocv_table[count - 1U].charge_current_ma;
+}
+
+
 /***********************************************************************************************************************
 //  Function   : bms_soc_init
 //  Description: 绑定框架电池对象并初始化 SOC 运行状态
@@ -296,6 +369,7 @@ bool bms_soc_init(bms_battery_t *battery, float initial_soc_percent)
 }
 
 
+
 /***********************************************************************************************************************
 //  Function   : bms_soc_update
 //  Description: 按实际采样间隔更新库仑计量并按条件修正 SOC
@@ -305,8 +379,68 @@ bool bms_soc_init(bms_battery_t *battery, float initial_soc_percent)
 //  Others     : SOH 无可靠测量依据，本函数不修改 soh；累计电量整数部分以 mAh 保存
 //  Author     : Chen Liang 2026-10-16
 ***********************************************************************************************************************/
-double val[5];
+static double bms_soc_discharge_efficiency(const  battery_config_t *config,battery_soc_t *soc_info)
+{
+	double discharge_efficiency = (double)config->discharge_efficiency;
+	
+	discharge_efficiency += ((soc_info->soc - soc_info->static_soc) * 1.75);
 
+	if(discharge_efficiency <= 0)
+    {
+		discharge_efficiency = 0.01;
+    }
+	
+	if(s_soc.rest_ms >= config->rest_time_ms && soc_info->static_soc > soc_info->soc)
+	{
+		discharge_efficiency = 0;
+	}
+
+    return discharge_efficiency;
+}
+
+/***********************************************************************************************************************
+//  Function   : bms_soc_charge_efficiency
+//  Description: 在低负载稳定充电时，按电压 SOC 参考柔性调整积分倍率
+//  Param      : battery - 已检查有效的电池数据；elapsed_ms - 本次采样间隔
+//  Return     : 配置倍率的 50%～150%；不满足反馈条件时使用配置倍率
+//  Others     : SOC 落后参考时加快充电积分，领先时减慢；带等待、滤波、死区及限幅，
+//               不直接改写 SOC；负载切换和非充电期间清除参考，静置/端点校正独立执行
+//  Author     : Chen Liang 2026-11-25
+***********************************************************************************************************************/
+static double bms_soc_charge_efficiency(const  battery_config_t *config,battery_soc_t *soc_info, bms_battery_t *battery)
+{
+    double          charge_efficiency = 0;
+    double          diff              = soc_info->static_soc - soc_info->soc;
+
+    if(diff > 0)
+    {
+        charge_efficiency = diff * 0.074;
+
+        if(charge_efficiency > (double)config->charge_efficiency || battery->state == BAT_STATE_FULL)
+        {
+            charge_efficiency = (double)config->charge_efficiency;
+        }
+        else if(charge_efficiency < 0.074)
+        {
+            charge_efficiency = 0.074;
+        }
+    }
+    else
+    {
+        charge_efficiency = 0;
+    }
+	return charge_efficiency;
+}
+ 
+/***********************************************************************************************************************
+//  Function   : bms_soc_update
+//  Description: 按实际采样间隔更新库仑计量并按条件修正 SOC
+//  Param      : battery    - 电池运行数据，电流单位 mA，正放电、负充电
+//               elapsed_ms - 距离上次有效更新的实际时间，单位 ms
+//  Return     : true：更新成功；false：尚未初始化、配置改变或采样无效
+//  Others     : SOH 无可靠测量依据，本函数不修改 soh；累计电量整数部分以 mAh 保存
+//  Author     : Chen Liang 2026-10-16
+***********************************************************************************************************************/
 bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
 {
     const  battery_config_t *config;
@@ -364,6 +498,7 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
      */
     if (battery->current_ma > 0.0f)
     {
+		delta_mah *= bms_soc_charge_efficiency(config,soc_info,battery);
         /* 累计历史充电量。 */
         bms_soc_add_total(&soc_info->charge_mah_total, &s_soc.charge_fraction_mah, delta_mah);
 
@@ -372,10 +507,12 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
          *
          * effective_charge = delta_mah * charge_efficiency
          */
-        s_soc.remaining_capacity_mah += delta_mah * (double)config->charge_efficiency;
+        s_soc.remaining_capacity_mah += delta_mah;
     }
     else if (battery->current_ma < 0.0f)
     {
+		delta_mah *= bms_soc_discharge_efficiency(config,soc_info);
+		
         /* 累计历史放电量。 */
         bms_soc_add_total(&soc_info->discharge_mah_total, &s_soc.discharge_fraction_mah, delta_mah);
 
@@ -384,7 +521,8 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
          *
          * effective_discharge = delta_mah / discharge_efficiency
          */
-        s_soc.remaining_capacity_mah -= delta_mah / (double)config->discharge_efficiency;
+		
+        s_soc.remaining_capacity_mah -= delta_mah;
     }
 
     /* 将剩余容量限制在 0 ~ 设计容量范围内。 */
@@ -402,8 +540,7 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
      *
      * SOC = remaining_capacity / design_capacity * 100%
      */
-    soc_info->soc = (float)(s_soc.remaining_capacity_mah *
-                            (double)BMS_SOC_PERCENT_FULL / capacity_mah);
+    soc_info->soc = (float)(s_soc.remaining_capacity_mah * (double)BMS_SOC_PERCENT_FULL / capacity_mah);
 
     /*
      * 判断电池端电压是否稳定。
@@ -434,8 +571,16 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
         s_soc.rest_ms = 0U;
     }
 
+	//放电电压补偿
+	if(battery->state == BAT_STATE_DISCHARGING && battery->soc_Init)
+	{
+		soc_info->static_soc = bms_soc_from_ocv(battery->voltage_v - (0.000063f * battery->current_ma));
+	}
+	else
+	{
+	    soc_info->static_soc = bms_soc_from_ocv(battery->voltage_v);
+	}
 
-    soc_info->static_soc = bms_soc_from_ocv(battery->voltage_v);
     /*
      * 放空端点判定：
      *
@@ -459,7 +604,7 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
      * FULL 必须由充电管理状态确认；
      * 仅端电压达到 full_voltage_v 不能单独判断已经充满。
      */
-    if ((battery->state == BAT_STATE_FULL) 
+    if ((battery->state == BAT_STATE_FULL)
 	 && (battery->voltage_v >= config->full_voltage_v))
     {
         soc_info->soc = BMS_SOC_PERCENT_FULL;
@@ -494,7 +639,10 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
         /*
          * SOCnew = SOCold + alpha * (SOCocv - SOCold)
          */
-        soc_info->soc += alpha * (soc_info->static_soc - soc_info->soc);
+		if(soc_info->static_soc < soc_info->soc)
+		{
+			soc_info->soc += alpha * (soc_info->static_soc - soc_info->soc);
+		}
 		//
         soc_info->soc = bms_soc_clamp(soc_info->soc, BMS_SOC_PERCENT_FULL);
 

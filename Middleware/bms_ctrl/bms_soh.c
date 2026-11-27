@@ -78,9 +78,8 @@ bool bms_soh_update(bms_battery_t *battery)
     }
 
     /* 从 0 循环时的初始值线性衰减至参考循环处的设定值。 */
-    soh_percent = (double)BMS_SOH_INITIAL_PERCENT -
-                  ((double)BMS_SOH_INITIAL_PERCENT -
-                   (double)BMS_SOH_AT_REFERENCE_PERCENT) *
+    soh_percent = (double)BMS_SOH_INITIAL_PERCENT  -
+                  ((double)BMS_SOH_INITIAL_PERCENT - (double)BMS_SOH_AT_REFERENCE_PERCENT) *
                   equivalent_cycles / (double)BMS_SOH_REFERENCE_CYCLES;
 
     if (soh_percent < (double)BMS_SOH_MIN_PERCENT)

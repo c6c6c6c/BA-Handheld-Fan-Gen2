@@ -12,6 +12,7 @@
 
 #include "bms_convert.h"
 #include "bms_config.h"
+#include <float.h>
 
 
 /* Variables ---------------------------------------------------------------------------------------------------------*/
@@ -187,7 +188,7 @@ double bms_battery_voltage(uint32_t vrefAdc)
     }
 
     /* 固定参数已合并到换算分子中，运行时仅需一次除法。 */
-    return BMS_BATTERY_VOLTAGE_NUMERATOR / (double)vrefAdc;
+    return BMS_BATTERY_VOLTAGE_NUMERATOR / (double)vrefAdc / 1.02046 * 1.00097;
 }
 
 
@@ -200,7 +201,7 @@ double bms_battery_voltage(uint32_t vrefAdc)
 //  Others     : PGA2 放大分流电阻 R18 两端压差，零电流输出为 VCCA 的固定比例
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
-int offect = -80;
+int offect = 0;
 double bms_battery_current(uint32_t pgaAdc, double vbat)
 {
     /* ADC/PGA 尚未有效、输出饱和或电池电压无效时不进行换算。 */
@@ -211,8 +212,6 @@ double bms_battery_current(uint32_t pgaAdc, double vbat)
         return 0.0;
     }
 
-	pgaAdc += offect;
-	//return ((double)pgaAdc - 2048.0) * current_k + current_b;
     /*
      * V_PGA   = ADC_PGA / ADC_FULL_SCALE × VCCA
      * V_ZERO  = ZERO_RATIO × VCCA
@@ -220,10 +219,37 @@ double bms_battery_current(uint32_t pgaAdc, double vbat)
      * I_mA    = V_SHUNT / R_SHUNT × 1000
      * 合并固定系数后：I_mA = (ADC_PGA - ZERO_ADC) × VCCA × MA_PER_CODE_V
      */
-    return ((double)pgaAdc - BMS_BATTERY_CURRENT_ZERO_ADC) *
+    return ((double)pgaAdc + (double)offect - BMS_BATTERY_CURRENT_ZERO_ADC) *
            vbat * BMS_BATTERY_CURRENT_MA_PER_CODE_V;
 }
 
+
+/*******************************************************************************
+//  Function   : bms_battery_current_calibrate
+//  Description: 根据标定电流反算并更新 ADC 码值偏移 offect
+//  Param      : pgaAdc - 稳定电流下的原始 PGA2 ADC 采样值，不能预先叠加 offect
+//               vbat - 同次采样对应的电池电压，单位 V
+//               current_ma - 外部仪表测得的标定电流，单位 mA，符号与换算电流一致
+//  Return     : true：已更新 offect；false：参数无效或目标 ADC 超出量程，保留原偏移
+//  Others     : offect = ZERO_ADC + current_ma / (vbat * MA_PER_CODE_V) - pgaAdc；
+//               四舍五入至整数 ADC 码，半码时远离零；直接替换旧值，不累计；
+//               零电流标定时传入 0.0；仅更新 RAM，不保存至 Flash
+//  Author     : Chen Liang 2026-11-23
+*******************************************************************************/
+bool bms_battery_current_calibrate(uint32_t pgaAdc, double vbat, double current_ma)
+{
+    double target_adc;
+    double offset_adc;
+
+
+    target_adc = BMS_BATTERY_CURRENT_ZERO_ADC +
+                 current_ma / (vbat * BMS_BATTERY_CURRENT_MA_PER_CODE_V);
+
+
+    offset_adc = target_adc - (double)pgaAdc;
+    offect = (int)(offset_adc >= 0.0 ? offset_adc + 0.5 : offset_adc - 0.5);
+    return true;
+}
 
 /*******************************************************************************
 //  Function   : bms_usb_in_voltage
@@ -245,6 +271,67 @@ double bms_usb_in_voltage(uint32_t usbAdc)
     return (double)usbAdc * BMS_USB_ADC_TO_VBUS_V;
 }
 
+/*******************************************************************************
+//  Function   : bms_fan_battery_current
+//  Description: 根据 AD_Motor 平均采样值估算风机消耗的电池电流
+//  Param      :   fan_adc     AD_FAN 平均 ADC 值
+                   battery_v   实时电池电压，单位 V
+//  Return     : 风机对应的电池放电电流，单位 mA
+//  Others     : 根据 ADC 参考电压及外部分压比例恢复实际 VBUS 电压
+//  Author     : Chen Liang 2026-10-15
+*******************************************************************************/
+double bms_fan_battery_current(uint32_t fan_adc, double battery_v)
+{
+    const double shunt_ohm = 0.05f;
+
+    double fan_v;
+    double fan_current_ma;
+
+    if (battery_v <= 0.0f)
+    {
+        return 0.0f;
+    }
+
+    /* 将平均 ADC 值换算为采样电阻两端的平均电压。 */
+    fan_v = ((double)fan_adc / BMS_BATTERY_ADC_FULL_SCALE) * BMS_ADC_REF_VOLTAGE;
+
+    /* 根据 50mΩ 采样电阻计算风机平均电流。 */
+    fan_current_ma = (fan_v / shunt_ohm) * 1000.0f;
+
+    /* 根据升压前后功率关系估算电池侧电流。 */
+    return fan_current_ma * BMS_ADC_VOUT_VOLTAGE / (battery_v * BMS_VOUT_EFFICIENCY);
+}
+
+/*******************************************************************************
+//  Function   : bms_mist_battery_current
+//  Description: 根据 AD_Motor 平均采样值估算雾化片消耗的电池电流
+//  Param      :   mist_adc    AD_Motor 平均 ADC 值
+                   battery_v   实时电池电压，单位 V
+//  Return     : 雾化片对应的电池放电电流，单位 mA
+//  Others     : 根据 ADC 参考电压及外部分压比例恢复实际 VBUS 电压
+//  Author     : Chen Liang 2026-10-15
+*******************************************************************************/
+double bms_mist_battery_current(uint32_t mist_adc, double battery_v)
+{
+    const double shunt_ohm = 0.25f;
+
+    double mist_v;
+    double mist_current_ma;
+
+    if (battery_v <= 0.0f)
+    {
+        return 0.0f;
+    }
+
+    /* 将平均 ADC 值换算为采样电阻两端的平均电压。 */
+    mist_v = ((double)mist_adc / BMS_BATTERY_ADC_FULL_SCALE) * BMS_ADC_REF_VOLTAGE;
+
+    /* 根据 50mΩ 采样电阻计算风机平均电流。 */
+    mist_current_ma = (mist_v / shunt_ohm) * 1000.0f;
+
+    /* 根据升压前后功率关系估算电池侧电流。 */
+    return mist_current_ma * BMS_ADC_VOUT_VOLTAGE / (battery_v * BMS_VOUT_EFFICIENCY);
+}
 
 /*******************************************************************************
 //  Function   : bms_battery_state

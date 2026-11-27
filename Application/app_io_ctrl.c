@@ -36,7 +36,9 @@ static void app_io_update(void)
 	
 	//协议支持禁止充电
 	if((protocol.IsConnect && protocol_data.ctrl.prohibit_charging)
-	|| bms_battery.soc_Init == false)
+	|| bms_battery.soc_Init == false
+	|| System.fault_hold.bit.batteryHigh
+	|| System.fault_hold.bit.usbHigh)
 	{
 		System.io_real.bit.vin_ctrl = true;
 	}

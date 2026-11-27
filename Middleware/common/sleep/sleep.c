@@ -346,6 +346,8 @@ void sleep_1ms_task(void)
     bsp_tim1_Init();
     bsp_tim16_Init();
     fan_protocol_Init();
+	
+	System.soc_sleep = true;
 }
 
 

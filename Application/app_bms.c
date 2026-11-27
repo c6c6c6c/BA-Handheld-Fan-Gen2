@@ -17,7 +17,7 @@
 #include "app_system.h"
 #include "bms.h"
 #include "param.h"
-
+#include "fan_protocol.h"
 #include <float.h>
 
 
@@ -37,13 +37,13 @@ bms_battery_t bms_battery = {0};
 const battery_config_t battery_config =
 {
     .design_capacity_mah  = 5000.0f,    /**< 电池设计容量，单位 mAh */
-    .full_voltage_v       = 4.27f,      /**< 电池满充电压，单位 V */
+    .full_voltage_v       = 4.20f,      /**< 电池满充电压，单位 V */
     .cutoff_voltage_v     = 3.00f,      /**< 电池放电截止电压，单位 V */
     .rest_current_ma      = 50.0f,      /**< 静置电流判断阈值，单位 mA */
     .rest_dvdt_v_per_s    = 0.02f,      /**< 静置电压变化率阈值，单位 V/s */
-    .rest_time_ms         = 10000U,     /**< OCV 修正要求的静置时间，单位 ms */
-    .charge_efficiency    = 3.00f,      /**< 充电库仑积分效率系数 */
-    .discharge_efficiency = 4.50f       /**< 放电库仑积分效率系数 */
+    .rest_time_ms         = 30000U,     /**< OCV 修正要求的静置时间，单位 ms */
+    .charge_efficiency    = 1.800f,      /**< 充电库仑积分效率系数 */
+    .discharge_efficiency = 1.250f       /**< 放电库仑积分效率系数 */
 };
 
 
@@ -189,7 +189,7 @@ void app_bms_state_update(void)
 //               初始化完成后按采样间隔执行库仑积分及 SOH 更新
 //  Author     : Chen Liang 2026-10-27
 *******************************************************************************/
-void app_bms_soc_update(void)
+void app_bms_soc_update(uint16_t curr_adc)
 {
     static int Cnt = 0;
     static double lastVol  = 0.0;
@@ -202,24 +202,36 @@ void app_bms_soc_update(void)
         &&  (bms_soc_abs(lastCurr - bms_battery.current_ma) < 30.0))
         {
             Cnt++;
-
+            
             /* 连续满足稳定条件后执行 SOC/SOH 初始化。 */
-            if (Cnt > 20)
+            if ((Cnt > 20 && System.soc_sleep == false)
+			||  (Cnt > 3  && System.soc_sleep == true))
             {
+				float real_soc = bms_soc_from_ocv(bms_battery.voltage_v);;
+				
                 /* 根据当前电池电压估算初始 SOC。 */
-                bms_battery.soc_info.soc = bms_soc_from_ocv(bms_battery.voltage_v);
+				if(System.soc_sleep == false)
+				{
+					bms_battery.soc_info.soc = real_soc;
+					/* 初始化 SOC 状态及 SOH 计算模块。 */
+					bms_soc_init(&bms_battery, bms_battery.soc_info.soc);
+					bms_soh_init(&bms_battery);
 
-                /* 初始化 SOC 状态及 SOH 计算模块。 */
-                bms_soc_init(&bms_battery, bms_battery.soc_info.soc);
-                bms_soh_init(&bms_battery);
+					bms_battery_current_calibrate(curr_adc,bms_battery.voltage_v,-18);
+				}
+				else
+				{
+					if(real_soc < bms_battery.soc_info.soc)
+					{
+						bms_battery.soc_info.soc = real_soc;
+					}
+				}
 
                 bms_battery.soc_Init = true;
+				System.soc_sleep     = false;
                 Cnt = 0;
-            }
-			else
-			{
 				
-			}
+            }
         }
 
         /* 保存本次采样值，供下次判断变化量。 */
@@ -239,6 +251,63 @@ void app_bms_soc_update(void)
     }
 }
 
+
+/*******************************************************************************
+//  Function   : battery_current
+//  Description: 执行电池 SOC 初始化、库仑积分及 SOH 更新
+//  Param      : None
+//  Return     : None
+//  Others     : SOC 未初始化时，连续检查电池电压和电流变化；
+//               满足稳定条件后根据 OCV 估算初始 SOC；
+//               初始化完成后按采样间隔执行库仑积分及 SOH 更新
+//  Author     : Chen Liang 2026-10-27
+*******************************************************************************/
+double battery_current(const double adcValue[BMS_ADC_NUM])
+{
+    #if 0
+        return bms_battery_current(adcValue[BMS_ADC_CURRENT], bms_battery.voltage_v);
+    #else
+        bms_battery.fan_current_ma  = bms_fan_battery_current(adcValue[BMS_ADC_FAN], bms_battery.voltage_v);
+        bms_battery.mist_current_ma = bms_mist_battery_current(adcValue[BMS_ADC_MIST], bms_battery.voltage_v);
+
+        if(System.logic.power)
+        {
+            bms_battery.system_current_ma = System.logic.display_flg ? 48 : 24;
+        }
+        else
+        {
+            bms_battery.system_current_ma = System.logic.usb_present ? 24 : 17;
+        }
+
+        bms_battery.load_current_ma   = (bms_battery.fan_current_ma + bms_battery.mist_current_ma + bms_battery.system_current_ma);
+		bms_battery.charge_current_ma = bms_soc_get_charge_current(bms_battery.soc_info.soc * 10);
+        if(System.logic.usb_present 
+		&& protocol_data.ctrl.prohibit_charging == 0
+		&& System.io_real.bit.vin_ctrl          == false)
+        {
+            if(bms_battery.load_current_ma > 2400)
+            {
+				return 1;
+            }
+            else
+            {
+				if(bms_battery.charge_current_ma > (2400 - bms_battery.load_current_ma))
+				{
+					return (2400 - bms_battery.load_current_ma);
+				}
+				else
+				{
+					return bms_battery.charge_current_ma;
+				}
+            }
+        }
+        else
+        {
+            return -bms_battery.load_current_ma;
+        }
+    #endif
+
+}
 
 /*******************************************************************************
 //  Function   : app_bms_1ms_task
@@ -264,19 +333,21 @@ void app_bms_1ms_task(void)
     if (sample_accum_get(adcValue))
     {
         /* 根据 ADC 数据换算电池电压。 */
-        bms_battery.voltage_v  = bms_battery_voltage(adcValue[BMS_ADC_VOLTAGE]);
-
+        bms_battery.voltage_v  = bms_battery_voltage(adcValue[BMS_ADC_VOLTAGE]) ;
+		
         /* 根据 ADC 数据换算电池电流，参考电压参数为 3.3V。 */
-        bms_battery.current_ma = bms_battery_current(adcValue[BMS_ADC_CURRENT], bms_battery.voltage_v);
-
+        bms_battery.current_ma = battery_current(adcValue);
+		
         /* 根据 ADC 数据换算 USB 输入电压。 */
         bms_battery.usb_in_v   = bms_usb_in_voltage(adcValue[BMS_ADC_USB_VOLTAGE]);
 
         /* 更新电池充放电状态。 */
         app_bms_state_update();
-
+		
         /* 执行 SOC 初始化或库仑积分及 SOH 更新。 */
-        app_bms_soc_update();
+        app_bms_soc_update(adcValue[BMS_ADC_CURRENT]);
+		
+
     }
 
     /* 根据系统休眠状态执行 IP5326 KEY 控制。 */

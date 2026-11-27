@@ -89,6 +89,8 @@ typedef struct
     protect_fault_t fault_hold;                       /**< 保持的保护故障状态 */
 	
 	int             fan_curr_diff;
+	
+	bool            soc_sleep;
  
     compile_param_t compile_param;                    /**< 固件编译日期和时间 */
 } system_t;
