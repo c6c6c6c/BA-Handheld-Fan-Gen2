@@ -572,7 +572,7 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
     }
 
 	//放电电压补偿
-	if(battery->state == BAT_STATE_DISCHARGING && battery->soc_Init)
+	if(battery->state == BAT_STATE_DISCHARGING)
 	{
 		soc_info->static_soc = bms_soc_from_ocv(battery->voltage_v - (0.000063f * battery->current_ma));
 	}

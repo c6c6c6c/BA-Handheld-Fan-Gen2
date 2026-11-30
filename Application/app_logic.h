@@ -2,7 +2,7 @@
 /**
  ***********************************************************************************************************************
  * @file    app_logic.h
- * @brief   应用层设备控制接口，定义电源、风扇及雾化功能的运行状态
+ * @brief   应用层设备控制接口，定义运行状态、持久化参数及风机采样差分检测结构
  * @author  Su Jiawei
  * @version 1.0.0
  * @date    2025-09-03
@@ -14,62 +14,124 @@
 #ifndef _APP_LOGIC_H_
 #define _APP_LOGIC_H_
 
+
+/* Includes ----------------------------------------------------------------------------------------------------------*/
+
 #include "main.h"
 #include "fan.h"
 #include "app_mist.h"
+
+
+/* Macro -------------------------------------------------------------------------------------------------------------*/
+
+/**
+ * @brief 电机 ADC 采样差分滑动窗口长度
+ * @note  单位为有效采样点数量。
+ *        当前窗口包含 10 组相邻采样差分值。
+ *
+ *        窗口未填满时，motor_diff_update() 返回 0；
+ *        窗口填满后，返回窗口内的差分累计值。
+ */
+#define MOTOR_DIFF_WINDOW_MAX  10U
+
+
 /* Typedef -----------------------------------------------------------------------------------------------------------*/
 
 /**
  * @brief 应用层设备运行状态
- * @note  保存设备电源状态、风扇档位、雾化 PWM 控制参数，
- *        以及设备开关机和雾化功能运行计时。
+ * @note  保存设备电源、风扇、雾化及 USB 插入状态；
+ *        管理风扇和雾化 PWM 工作参数；
+ *        记录设备连续开关机时间及负载运行时间；
+ *        保存显示刷新、参数恢复和临时负载关闭标志。
+ *
+ *        时间统计字段由应用层周期任务累计，
+ *        按 1ms 调用周期设计。
  */
 typedef struct
 {
-    fan_mode_enum_t   fan_mode;       /**< 当前风扇档位，0=关闭，1~5=运行档位 */
-    mist_mode_enum_t  mist_mode;      /**< 雾化功能状态，true=开启，false=关闭 */
-    bool              power;          /**< 当前设备电源状态，true=开机，false=关机 */
-    bool              usb_present;
+    /* Device status --------------------------------------------------------------------------------------------------*/
 
-    uint8_t          fan_dir;         /**< 风扇调档方向，0=加档，1=减档 */
-    bool             lastpower;       /**< 上一次设备电源状态，用于检测开关机变化 */
-         
-    uint32_t         mist_freq;       /**< 雾化片 PWM 目标频率，单位 Hz */
-    uint16_t         mist_duty;       /**< 雾化片 PWM 目标占空比参数 */
-                 
-    uint32_t         onTimes;         /**< 设备连续开机时间，单位 ms */
-    uint32_t         offTimes;        /**< 设备连续关机时间，单位 ms */
-    uint32_t         mistTimes;       /**< 雾化功能运行累计时间，单位 ms */
-    uint32_t         fanTimes;        /**< 风机功能运行累计时间，单位 ms */
+    fan_mode_enum_t  fan_mode;       /**< 当前风扇档位，FAN_MODE_0 表示关闭 */
+    mist_mode_enum_t mist_mode;      /**< 当前雾化工作模式，对应 MIST_MODE_* 枚举 */
+    bool             power;          /**< 当前设备电源状态，true=开机，false=关机 */
+    bool             usb_present;    /**< USB 插入状态，true=已插入，false=未插入 */
 
-    bool             display_flg;     //显示
-	bool             save_flg;        //保存标志
+    uint8_t          fan_dir;        /**< 风扇调档方向，0=加档，1=减档 */
+    bool             lastpower;      /**< 上一次电源状态，用于检测开关机状态变化 */
+
+    /* Mist PWM -------------------------------------------------------------------------------------------------------*/
+
+    uint32_t         mist_freq;      /**< 雾化片目标 PWM 频率，单位 Hz */
+    uint16_t         mist_duty;      /**< 雾化片目标 PWM 占空比参数，具体比例由底层驱动定义 */
+
+    /* Runtime statistics ---------------------------------------------------------------------------------------------*/
+
+    uint32_t         onTimes;        /**< 本次连续开机时间计数，按 1ms 周期累计 */
+    uint32_t         offTimes;       /**< 本次连续关机时间计数，按 1ms 周期累计 */
+    uint32_t         mistTimes;      /**< 雾化有效运行时间计数，按 1ms 周期累计 */
+    uint32_t         fanTimes;       /**< 风机有效运行时间计数，按 1ms 周期累计 */
+
+    /* Control flags --------------------------------------------------------------------------------------------------*/
+
+    bool             display_flg;    /**< 显示刷新触发标志，用于恢复显示亮度等操作 */
+    bool             save_flg;       /**< 系统参数恢复完成标志，允许执行正常逻辑及持久化保存 */
+    bool             load_close_flg; /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
+
 } app_logic_t;
 
 
 /**
- * @brief 电机波形滑动窗口积分器
+ * @brief 电机 ADC 采样差分滑动窗口积分器
+ * @note  用于检测电机采样值的快速上升或下降趋势。
+ *
+ *        每收到一组新的电机 ADC 采样数据，
+ *        计算当前采样值与上一次采样值的差分：
+ *
+ *        diff = currentAdc - lastAdc
+ *
+ *        窗口未满时，将差分追加到累计值；
+ *        窗口已满时，先移除最旧差分，再加入最新差分。
+ *
+ *        差分累计值：
+ *        sum = Σ diff[i]
+ *
+ *        sum < 0 表示窗口内整体下降；
+ *        sum > 0 表示窗口内整体上升。
+ *
+ *        通过 motor_diff_rst() 清除累计状态并重新建立采样基准。
  */
-#define MOTOR_DIFF_WINDOW_MAX  10U
 typedef struct
 {
-    uint32_t lastSeq;                         /**< 上次采样序号 */
-    uint32_t lastVal;                         /**< 上次 ADC 值 */
-    int      sum;                             /**< 窗口累计下降值 */
-    short    window[MOTOR_DIFF_WINDOW_MAX];   /**< 窗口大小 */
-    uint8_t  index;                           /**< 当前写入位置 */
-    uint8_t  count;                           /**< 已累计采样数 */
+    uint32_t lastSeq;                         /**< 上一次处理的电机 ADC 采样序号 */
+    uint32_t lastVal;                         /**< 上一次处理的电机 ADC 采样值 */
+
+    int      sum;                             /**< 当前滑动窗口内的有符号差分累计值 */
+    short    window[MOTOR_DIFF_WINDOW_MAX];   /**< 滑动窗口差分数据缓存 */
+
+    uint8_t  index;                           /**< 循环写入索引，范围 0~MOTOR_DIFF_WINDOW_MAX-1 */
+    uint8_t  count;                           /**< 当前有效差分数量，最大为 MOTOR_DIFF_WINDOW_MAX */
+
 } motor_diff_t;
 
+
 /**
- * @brief 系统保存
+ * @brief 系统运行状态持久化参数
+ * @note  用于保存关机或复位前的设备运行状态。
+ *
+ *        通过 app_logic_Save() 将数据保存至 Flash 系统参数分区；
+ *        通过 app_logic_Restore() 恢复保存的运行状态。
+ *
+ *        仅保存风扇档位、雾化模式及设备电源状态，
+ *        不保存运行时间统计和实时 PWM 参数。
  */
 typedef struct
 {
-    fan_mode_enum_t   fan_mode;       /**< 当前风扇档位，0=关闭，1~5=运行档位 */
-    mist_mode_enum_t  mist_mode;      /**< 雾化功能状态，true=开启，false=关闭 */
-	bool              power;          /**< 当前设备电源状态，true=开机，false=关机*/
+    fan_mode_enum_t  fan_mode;       /**< 保存的风扇档位 */
+    mist_mode_enum_t mist_mode;      /**< 保存的雾化工作模式 */
+    bool             power;          /**< 保存的设备电源状态，true=开机，false=关机 */
+
 } logic_save_t;
+
 
 /* Function declarations ---------------------------------------------------------------------------------------------*/
 
@@ -78,22 +140,31 @@ typedef struct
 //  Description: 执行应用层设备 1ms 周期控制任务
 //  Param      : None
 //  Return     : None
-//  Others     : 更新风扇及雾化按键事件，处理档位切换和雾化状态控制；
-//               检测设备电源状态，更新开关机及雾化运行计时；
-//               同步风扇目标档位及雾化片 PWM 输出参数
+//  Others     : 更新风扇及雾化按键事件；
+//               根据启动等待及 SOC 初始化状态处理设备电源；
+//               同步 USB 插入检测状态；
+//               根据电池 SOC 限制风扇档位及雾化功能；
+//               系统参数恢复完成后执行设备运行状态管理；
+//               同步风扇及雾化目标运行模式；
+//               检查运行状态变化并保存至 Flash
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_logic_1ms_task(void);
 
+
 /*******************************************************************************
-//  Function   : app_logic_1ms_task
-//  Description: 执行应用层设备 1ms 周期控制任务
+//  Function   : app_logic_load
+//  Description: 执行风机异常检测及充电切换负载管理
 //  Param      : None
 //  Return     : None
-//  Others     : 更新风扇及雾化按键事件，处理设备电源状态；
-//               同步风扇运行档位及雾化片 PWM 输出参数
-//  Author     : 陈亮 2026-06-06
+//  Others     : 检测风机运行采样值异常；
+//               通过电机 ADC 差分窗口检测风机电流突降；
+//               检测 USB 输入电压突降并复位风机 PWM 渐变；
+//               检测 USB 与 VIN 控制状态变化；
+//               必要时触发临时负载关闭保护
+//  Author     : Chen Liang 2026-10-30
 *******************************************************************************/
-void app_logic_fan(void);
+void app_logic_load(void);
+
 
 #endif /* _APP_LOGIC_H_ */

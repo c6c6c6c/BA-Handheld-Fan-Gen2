@@ -29,18 +29,19 @@
 
 
 /* Variables ---------------------------------------------------------------------------------------------------------*/
+
+/** 已保存的风扇模式、雾化模式与电源状态缓存，供系统参数变更检测使用。 */
 logic_save_t logic_save = {FAN_MODE_0, MIST_MODE_CLOSE, false};
 
-/* Function implementations ------------------------------------------------------------------------------------------*/
+/* Exported functions ------------------------------------------------------------------------------------------------*/
 
 /*******************************************************************************
-//  Function   : app_bms_Restore
-//  Description: 从 Flash 恢复电池 SOC/SOH 及累计电量数据
+//  Function   : app_logic_Restore
+//  Description: 从 Flash 恢复已保存的设备运行状态
 //  Param      : None
 //  Return     : None
-//  Others     : 从 SOC 参数分区读取 battery_soc_t 历史数据，
-//               并恢复至 bms_battery.soc_info；
-//               数据有效性由 Flash 参数管理模块判断
+//  Others     : 读取 SYSTEM 参数页中的 logic_save_t；将保存的风机模式、雾化模式及电源状态同步至 System.logic；
+                 若参数页无效，底层 param_system_read() 会将目标缓冲区清零。
 //  Author     : Chen Liang 2026-10-21
 *******************************************************************************/
 void app_logic_Restore(void)
@@ -54,12 +55,12 @@ void app_logic_Restore(void)
 
 
 /*******************************************************************************
-//  Function   : app_bms_Save
-//  Description: 将当前电池 SOC/SOH 及累计电量数据保存至 Flash
+//  Function   : app_logic_Save
+//  Description: 检测并保存变化后的设备运行状态
 //  Param      : None
 //  Return     : None
-//  Others     : 将 bms_battery.soc_info 写入 SOC 参数分区；
-//               Flash 擦除及编程操作由参数管理模块完成
+//  Others     : 仅在风机模式、雾化模式或电源状态与缓存不一致时更新 logic_save；通过 param_system_save() 
+                 擦写 SYSTEM 参数页；当前无写入结果判断。
 //  Author     : Chen Liang 2026-10-21
 *******************************************************************************/
 void app_logic_Save(void)
@@ -78,10 +79,10 @@ void app_logic_Save(void)
 
 /*******************************************************************************
 //  Function   : btn_fan_event
-//  Description: 处理风扇按键事件及档位循环切换
-//  Param      : event - 当前按键事件；triggerInterval - 长按计数重置间隔
+//  Description: 处理风扇按键事件与档位循环
+//  Param      : event - 按键事件；triggerInterval - 长按计数复位阈值
 //  Return     : None
-//  Others     : 短按释放时档位加一并对 FAN_MODE_TYPE_NUM 取模；设置显示更新标志；长按仅累计并复位内部计数器
+//  Others     : 短按释放时风扇档位加一并按 FAN_MODE_TYPE_NUM 循环；长按保持事件仅更新内部计数，不调整档位。
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void btn_fan_event(button_event_t event, uint16_t triggerInterval)
@@ -118,10 +119,10 @@ void btn_fan_event(button_event_t event, uint16_t triggerInterval)
 
 /*******************************************************************************
 //  Function   : btn_mist_event
-//  Description: 处理雾化按键事件及模式循环切换
-//  Param      : event - 当前按键事件；triggerInterval - 长按计数重置间隔
+//  Description: 处理雾化按键事件与模式切换
+//  Param      : event - 按键事件；triggerInterval - 长按计数复位阈值
 //  Return     : None
-//  Others     : 短按释放时雾化模式加一并对 MIST_MODE_NUM 取模；设置显示更新标志；长按仅更新计数器
+//  Others     : 由关闭模式切换前清零 mistTimes；短按释放时切换至下一雾化模式并请求显示刷新；长按保持事件不切换模式。
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void btn_mist_event(button_event_t event, uint16_t triggerInterval)
@@ -162,10 +163,11 @@ void btn_mist_event(button_event_t event, uint16_t triggerInterval)
 
 /*******************************************************************************
 //  Function   : btn_power_event
-//  Description: 根据启动等待、SOC 初始化和电源按键状态更新电源标志
+//  Description: 根据启动条件、SOC 初始化状态和电源键更新开机状态
 //  Param      : None
 //  Return     : None
-//  Others     : 前 2000 次调用或 SOC 尚未初始化时强制关机；其后按 BUTTON_ITEM_POWER 当前按键状态更新 power；first 在 SOC 未初始化期间仍持续累加
+//  Others     : 启动等待未结束或 SOC 未初始化时强制关机并清除 save_flg；首次满足条件时可选择恢复保存状态；
+                 随后根据电源键实时按下状态更新 power。
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void btn_power_event(void)
@@ -212,10 +214,10 @@ void btn_power_event(void)
 
 /*******************************************************************************
 //  Function   : usb_in_event
-//  Description: 更新 USB 输入插入状态
+//  Description: 同步 USB 输入状态
 //  Param      : None
 //  Return     : None
-//  Others     : 调用 BMS_IO_USB_IS_PRESENT() 并同步至 System.logic.usb_present
+//  Others     : 读取 BMS_IO_USB_IS_PRESENT() 并写入 System.logic.usb_present。
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void usb_in_event(void)
@@ -225,22 +227,22 @@ void usb_in_event(void)
 
 /*******************************************************************************
 //  Function   : app_dev_limit
-//  Description: 根据电池 SOC 限制风扇档位和雾化模式
+//  Description: 按照 SOC 对风扇档位和雾化模式实施限制
 //  Param      : None
 //  Return     : None
-//  Others     : SOC 低于 10% 时关闭风扇和雾化；SOC 在 10%～30% 时关闭雾化，
-                 并尝试将风扇 4/5 档限制为 3 档；当前档位限制语句使用比较运算符而非赋值
+//  Others     : SOC < 10.5% 时关闭风扇及雾化；10.5% ≤ SOC < 30.5% 时关闭雾化，
+                 并将 4/5 档限制为 3 档；仅修改目标模式。
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_dev_limit(void)
 {
-    /* SOC 低于 10% 时限制所有风扇档位并关闭雾化。 */
+    /* SOC 低于 10.5% 时关闭风扇和雾化。 */
     if(bms_battery.soc_info.soc < 10.5)
     {
         System.logic.mist_mode = MIST_MODE_CLOSE;
         System.logic.fan_mode  = FAN_MODE_0;
     }
-    /* SOC 在 10%～30% 区间时关闭雾化并处理高风扇档位。 */
+    /* SOC 在 10.5%～30.5% 区间时关闭雾化并限制风扇高档。 */
     else if(bms_battery.soc_info.soc < 30.5) 
     {
         System.logic.mist_mode = MIST_MODE_CLOSE;
@@ -254,11 +256,11 @@ void app_dev_limit(void)
 
 /*******************************************************************************
 //  Function   : app_dev_logic
-//  Description: 处理开关机状态转换、运行时长统计和风扇目标档位
+//  Description: 处理系统运行状态、运行时间和负载控制
 //  Param      : None
 //  Return     : None
-//  Others     : 关机时复位风扇及雾化模式、累计关机时间；开机时累计运行、
-                 风扇及有效雾化时间；状态变化时清零相关计数；同步风扇目标档位和历史电源状态
+//  Others     : 关机时关闭目标模式并累加 offTimes；开机时更新 onTimes、fanTimes 
+                 和有效雾化时间；持续雾化达到 40 分钟时关闭雾化模式；load_close_flg 有效时临时要求风机及雾化关闭。
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_dev_logic(void)
@@ -313,8 +315,17 @@ void app_dev_logic(void)
     }
 
     /* 同步目标风扇运行档位。 */
-    fan_set_speedmode(System.logic.fan_mode);
-	app_mist_setMode(System.logic.mist_mode);
+	/* 临时负载关闭标志有效时，优先要求两种负载停止。 */
+	if(System.logic.load_close_flg)
+	{
+		fan_set_speedmode(FAN_MODE_0);
+		app_mist_setMode(MIST_MODE_CLOSE);
+	}
+	else
+	{
+		fan_set_speedmode(System.logic.fan_mode);
+		app_mist_setMode(System.logic.mist_mode);
+	}
 
     /* 保存当前电源状态，供下一次检测状态变化。 */
     System.logic.lastpower = System.logic.power;
@@ -322,11 +333,11 @@ void app_dev_logic(void)
 
 /*******************************************************************************
 //  Function   : app_logic_1ms_task
-//  Description: 执行应用层按键、电源及设备限制的周期调度
+//  Description: 应用层 1ms 周期任务
 //  Param      : None
 //  Return     : None
-//  Others     : 更新风扇及雾化按键事件；读取电源按键和 USB 插入状态；
-                 先执行 SOC 限制，再更新设备运行状态；设计按 1ms 周期调用
+//  Others     : 更新按键事件、电源键与 USB 状态，执行 SOC 运行限制；
+                 参数恢复完成后进行运行逻辑处理并在状态变化时保存系统参数。
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_logic_1ms_task(void)
@@ -366,11 +377,11 @@ void app_logic_1ms_task(void)
 
 /*******************************************************************************
 //  Function   : fan_usb_drop_check
-//  Description: 检测相邻 USB 电压采样的瞬时突降并复位风扇 PWM 渐变
+//  Description: 检测 USB 电压瞬时下降并重置风机 PWM 渐变
 //  Param      : None
 //  Return     : None
-//  Others     : 电压相邻差值超过 2V 且已开机、风扇档位不低于 3 时重置 PWM 渐变；
-                 每次调用重新计算事件标志，未保持 200ms 的锁存状态
+//  Others     : 连续两次采样的 USB 电压下降超过 2V，且已开机、风扇档位不低于 3 时执行 
+                 fan_pwm_ramp_rst()；事件标志每次调用重新计算。
 //  Author     : Chen Liang 2026-10-30
 *******************************************************************************/
 static void fan_usb_drop_check(void)
@@ -422,11 +433,11 @@ motor_diff_t fan_curr_diff;
 
 /*******************************************************************************
 //  Function   : motor_diff_rst
-//  Description: 复位电机 ADC 采样差分滑动窗口
+//  Description: 复位电机采样差分滑动窗口
 //  Param      : None
 //  Return     : None
-//  Others     : 清空样本计数、累计差值及写入索引；以当前电机采样序号和数值作为新的差分基准；
-                 不清空 window 数组
+//  Others     : 重置有效样本数、窗口累计差分和写入索引；以当前采样序号及 ADC 数值作为下一次差分计算的基准；
+                 不清空 window 数组。
 //  Author     : Chen Liang 2026-11-17
 *******************************************************************************/
 void motor_diff_rst()
@@ -441,10 +452,10 @@ void motor_diff_rst()
 
 /*******************************************************************************
 //  Function   : motor_diff_update
-//  Description: 按新采样更新电机 ADC 差分滑动窗口累计值
+//  Description: 更新电机采样滑动差分窗口
 //  Param      : None
-//  Return     : 窗口差分累计值（未填满时返回 0）
-//  Others     : 仅当采样序号变化时计算相邻采样值之差；窗口未满时追加，满时替换最旧差分；窗口未满返回 0，满窗后返回累计差值
+//  Return     : 满窗口累计差分值，窗口未填满时返回 0
+//  Others     : 仅在采样序号变化时计算新旧 ADC 值的差；窗口未满时累加，满窗后替换最旧差分并更新 sum。
 //  Author     : Chen Liang 2026-11-17
 *******************************************************************************/
 int motor_diff_update()
@@ -491,10 +502,11 @@ int motor_diff_update()
 
 /*******************************************************************************
 //  Function   : fan_step_fault_handle
-//  Description: 根据电机采样窗口差分检测风机突降故障
+//  Description: 通过电机采样差分检测风扇突降异常
 //  Param      : None
 //  Return     : None
-//  Others     : 先更新采样差分；风机关闭时清除突降故障并复位计时器；PWM 到达目标值后判断差分阈值；雾化开启和关闭时使用不同阈值；触发时复位 PWM 渐变；差分恢复稳定超过 5s 时清故障
+//  Others     : 风扇关闭时清除突降故障；在 PWM 达到目标值后，按雾化状态选择不同差分阈值；
+                 异常时置位故障并重启 PWM 渐变；连续满足恢复条件超过 5s 清除故障。
 //  Author     : Chen Liang 2026-11-17
 *******************************************************************************/
 static void fan_step_fault_handle()
@@ -555,11 +567,11 @@ static void fan_step_fault_handle()
 
 /*******************************************************************************
 //  Function   : fan_run_fault_check
-//  Description: 检测风机运行采样值异常及故障恢复
+//  Description: 检测风扇运行电流采样异常与故障恢复
 //  Param      : None
 //  Return     : None
-//  Others     : 风机关闭时清除运行故障；运行期间电机采样值低于 2 且持续超过 5s 时置故障；
-                 采样恢复到不低于 2 且持续超过 5s 时清故障
+//  Others     : 风扇启动后，get_motor_val() 持续小于 2 且超过 5s 时置位 fan_err；
+                 采样恢复到不小于 2 且持续超过 5s 时清除；风扇关闭时立即清除故障及计时器。
 //  Author     : Chen Liang 2026-11-17
 *******************************************************************************/
 static void fan_run_fault_check()
@@ -596,16 +608,51 @@ static void fan_run_fault_check()
 }
 
 
-
 /*******************************************************************************
-//  Function   : app_logic_fan
-//  Description: 执行风机运行异常、突降及 USB 电压检测
+//  Function   : charge_exti_load_handle
+//  Description: 检测 USB 存在与 VIN 控制状态变化并临时关闭负载
 //  Param      : None
 //  Return     : None
-//  Others     : 依次执行风机运行故障检测、采样差分突降检测、USB 输入电压突降检测
+//  Others     : 当 usb_present 且 vin_ctrl 为 false 的组合条件从 true 变为 false 时，
+                 将 load_close_flg 置位；经过超过 500ms 后撤销负载关闭请求；不直接修改 VIN 控制引脚。
 //  Author     : Chen Liang 2026-10-30
 *******************************************************************************/
-void app_logic_fan(void)
+void charge_exti_load_handle()
+{
+	bool charge_flg = System.logic.usb_present && (System.io_real.bit.vin_ctrl == false);
+	static bool last_flg       = false;
+	static timer_base_t _timer = {0};
+	
+	/* 仅识别组合条件由成立变为不成立的下降沿。 */
+	if(!charge_flg && (last_flg != charge_flg))
+	{
+		System.logic.load_close_flg = true;
+		timer_base_Rst(&_timer);
+	}
+	
+	/* 临时负载关闭标志有效时，优先要求两种负载停止。 */
+	/* 临时负载关闭请求保持超过 500ms 后自动取消。 */
+	if(System.logic.load_close_flg)
+	{
+		if(timer_base_Count(&_timer) > 500U)
+		{
+			System.logic.load_close_flg = false;
+		}
+	}
+	
+	last_flg = charge_flg;
+}
+
+
+/*******************************************************************************
+//  Function   : app_logic_load
+//  Description: 执行风机异常、USB 电压与充电切换负载检测
+//  Param      : None
+//  Return     : None
+//  Others     : 依次执行风机运行故障检测、采样差分突降检测、USB 电压突降检测及充电切换负载处理。
+//  Author     : Chen Liang 2026-10-30
+*******************************************************************************/
+void app_logic_load(void)
 {
     /* 风机运行状态检测：持续低采样值及恢复计时。 */
 	fan_run_fault_check();
@@ -613,5 +660,7 @@ void app_logic_fan(void)
 	fan_step_fault_handle();
     /* USB 电压相邻样本突降检测。 */
 	fan_usb_drop_check();
+	/* 检测 USB 存在与 VIN 控制状态变化 */
+	charge_exti_load_handle();
 }
 

@@ -44,7 +44,7 @@
  *        设置为 0 表示不启用该保护。
  */
 #define PROTECT_BATTERY_HIGH_V                   4.25f
-#define PROTECT_BATTERY_HIGH_RELIEVE_V           4.21f
+#define PROTECT_BATTERY_HIGH_RELIEVE_V           4.15f
 
 /**
  * @brief USB 输入欠压保护阈值

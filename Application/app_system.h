@@ -14,16 +14,21 @@
 #ifndef _APP_SYSTEM_H_
 #define _APP_SYSTEM_H_
 
+
+/* Includes ----------------------------------------------------------------------------------------------------------*/
+
 #include "main.h"
 #include "app_logic.h"
 #include "app_protect.h"
 #include "app_io_ctrl.h"
 
+
 /* Macro -------------------------------------------------------------------------------------------------------------*/
+
 /** 系统看门狗使能配置，0=关闭，1=开启 */
 #define SYSTEM_WDG_EN         1
 
-/** 芯片唯一标识包含的 32 位字数量，共 96 位 */
+/** 芯片唯一标识包含的 32 位数据数量，共 96 位 */
 #define SYSTEM_UID_WORD_COUNT 3U
 
 
@@ -31,73 +36,117 @@
 
 /**
  * @brief 系统故障状态
- * @note  每个故障标志占用 1 位：
- *        0 表示正常，1 表示异常。
+ * @note  通过 16 位数据统一管理系统各类故障标志。
+ *
+ *        单位故障标志：
+ *        0 = 正常
+ *        1 = 故障
+ *
+ *        NTC 温度故障占用 2 位，具体故障编码由温度检测模块定义。
+ *
+ *        可通过 data 访问完整故障字，
+ *        或通过 bit 访问独立故障标志。
  */
 typedef union
 {
-    uint16_t data;
+    uint16_t data;                       /**< 系统故障状态原始数据，16 位 */
+
     struct
     {
-        uint16_t bms_err       : 1;           /**< BMS 电池管理故障标志 */
-        uint16_t comm_err      : 1;           /**< 通信故障标志 */
-        uint16_t ntc_err       : 2;           /**< NTC 温度检测故障标志 */
-		uint16_t fan_step_err  : 1;           /**< 风机启动故障标志 */
-        uint16_t fan_err       : 1;           /**< 风机故障标志 */
-        uint16_t mist_err      : 1;           /**< 喷雾故障标志 */
-        uint16_t res           : 9;          /**< 保留位 */
-    }bit;
+        uint16_t bms_err      : 1;       /**< BMS 电池管理故障标志 */
+        uint16_t comm_err     : 1;       /**< 通信故障标志 */
+        uint16_t ntc_err      : 2;       /**< NTC 温度故障编码，占用 2 位 */
+        uint16_t fan_step_err : 1;       /**< 风机运行期间电流突降异常标志 */
+        uint16_t fan_err      : 1;       /**< 风机运行异常标志 */
+        uint16_t mist_err     : 1;       /**< 雾化功能故障标志 */
+        uint16_t res          : 9;       /**< 保留位，暂未使用 */
+    } bit;
+
 } error_t;
 
 
 /**
- * @brief 固件编译时间
+ * @brief 固件编译日期及时间参数
+ * @note  保存由编译器 __DATE__ 和 __TIME__ 获取的时间信息。
+ *        该时间表示固件编译时间，不代表设备当前运行时间。
  */
 typedef struct
 {
-    uint16_t year;                    /**< 年，范围 0~9999 */
-    uint8_t  month;                   /**< 月，范围 1~12 */
-    uint8_t  day;                     /**< 日，范围 1~31 */
-    uint8_t  hour;                    /**< 时，范围 0~23 */
-    uint8_t  minute;                  /**< 分，范围 0~59 */
-    uint8_t  second;                  /**< 秒，范围 0~59 */
+    uint16_t year;                       /**< 编译年份，范围 0~9999 */
+    uint8_t  month;                      /**< 编译月份，范围 1~12 */
+    uint8_t  day;                        /**< 编译日期，范围 1~31 */
+    uint8_t  hour;                       /**< 编译小时，范围 0~23 */
+    uint8_t  minute;                     /**< 编译分钟，范围 0~59 */
+    uint8_t  second;                     /**< 编译秒钟，范围 0~59 */
+
 } compile_param_t;
 
 
-
 /**
- * @brief 系统运行状态
- * @note  保存系统故障、主循环运行间隔、芯片唯一标识、编译信息、
- *        NTC 温度、休眠标志、应用逻辑、IO 控制及保护故障状态。
+ * @brief 系统全局运行状态
+ * @note  集中管理系统固件信息、运行状态、设备控制及故障数据。
+ *
+ *        主要包含：
+ *        1. APP/Bootloader 固件 CRC 校验信息；
+ *        2. 系统主循环运行间隔及芯片唯一标识；
+ *        3. NTC 温度及应用层设备运行状态；
+ *        4. 实际 IO 控制状态及待更新的 IO 逻辑状态；
+ *        5. 系统故障及实时、锁存保护故障；
+ *        6. 风机 ADC 差分检测结果；
+ *        7. SOC 睡眠恢复标志；
+ *        8. 固件编译日期及时间。
  */
 typedef struct
 {
-    uint32_t        app_flash_crc;                    /**< app 软件 flash crc校验码 */
-    uint32_t        boot_flash_crc;                   /**< boot 软件 flash crc校验码 */
-    uint32_t        systemLoopDelay;                  /**< 相邻两次系统主循环的时间间隔，单位 ms */
-    uint32_t        unique_id[SYSTEM_UID_WORD_COUNT]; /**< 芯片 96 位唯一标识 */
+    /* Firmware information ------------------------------------------------------------------------------------------*/
 
-    float           ntc_temp;                         /**< 当前 NTC 检测温度，单位 ℃ */
-    app_logic_t     logic;                            /**< 应用层设备运行及控制逻辑状态 */
+    uint32_t        app_flash_crc;                     /**< APP 固件 Flash CRC 校验值 */
+    uint32_t        boot_flash_crc;                    /**< Bootloader 固件 Flash CRC 校验值 */
 
-    dev_io_t        io_real;                          /**< 本周期 GPIO 输出控制状态，不表示引脚反馈 */
-    dev_io_t        io_logic;                         /**< 待更新的 IO 逻辑控制值，每周期复制到 io_real 后恢复默认值 */
- 
-    error_t         err;                              /**< 系统故障状态 */
- 
-    protect_fault_t fault_real;                       /**< 实时保护故障状态 */
-    protect_fault_t fault_hold;                       /**< 保持的保护故障状态 */
-	
-	int             fan_curr_diff;
-	
-	bool            soc_sleep;
- 
-    compile_param_t compile_param;                    /**< 固件编译日期和时间 */
+    /* System information --------------------------------------------------------------------------------------------*/
+
+    uint32_t        systemLoopDelay;                   /**< 相邻两次系统主循环的时间间隔，单位 ms */
+    uint32_t        unique_id[SYSTEM_UID_WORD_COUNT]; /**< 芯片唯一标识，3 个 uint32_t，共 96 位 */
+
+    /* Device status -------------------------------------------------------------------------------------------------*/
+
+    float           ntc_temp;                          /**< 当前 NTC 检测温度，单位 ℃ */
+    app_logic_t     logic;                             /**< 应用层设备电源、风扇、雾化及运行计时状态 */
+
+    /* IO control ----------------------------------------------------------------------------------------------------*/
+
+    dev_io_t        io_real;                           /**< 本周期实际应用的 GPIO 输出控制值，不代表引脚反馈 */
+    dev_io_t        io_logic;                          /**< 待更新的 IO 逻辑控制值，执行后恢复默认状态 */
+
+    /* Fault status --------------------------------------------------------------------------------------------------*/
+
+    error_t         err;                               /**< 系统故障状态，包含 BMS、通信、风机及雾化故障 */
+
+    protect_fault_t fault_real;                        /**< 当前实时检测到的保护故障状态 */
+    protect_fault_t fault_hold;                        /**< 已触发并保持的保护故障状态 */
+
+    /* Motor monitoring ----------------------------------------------------------------------------------------------*/
+
+    int             fan_curr_diff;                     /**< 风机 ADC 滑动窗口差分累计值，用于检测电流突降 */
+
+    /* SOC control ---------------------------------------------------------------------------------------------------*/
+
+    bool            soc_sleep;                         /**< SOC 睡眠恢复标志，true=本次启动来自睡眠恢复 */
+
+    /* Compile information -------------------------------------------------------------------------------------------*/
+
+    compile_param_t compile_param;                     /**< 固件编译日期及时间 */
+
 } system_t;
+
 
 /* External variables ------------------------------------------------------------------------------------------------*/
 
-/** 系统全局运行状态实例 */
+/**
+ * @brief 系统全局运行状态实例
+ * @note  由系统模块定义，供应用逻辑、BMS、风机、
+ *        雾化、保护及通信模块共享访问。
+ */
 extern system_t System;
 
 
@@ -108,7 +157,10 @@ extern system_t System;
 //  Description: 初始化系统底层驱动及应用功能模块
 //  Param      : None
 //  Return     : None
-//  Others     : 系统启动时调用一次，依次完成底层硬件和应用模块初始化
+//  Others     : 系统启动时调用一次；
+//               完成系统时钟、GPIO、定时器及相关底层驱动初始化；
+//               初始化应用逻辑、BMS、风机、雾化及其他功能模块；
+//               建立系统运行所需的初始状态
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void system_init(void);
@@ -119,8 +171,11 @@ void system_init(void);
 //  Description: 执行系统主循环及周期任务调度
 //  Param      : None
 //  Return     : None
-//  Others     : 需要在主循环中持续调用，负责 ADC 采样处理、
-//               风扇、按键、BMS、显示、通信及应用逻辑任务调度
+//  Others     : 在系统主循环中持续调用；
+//               执行 ADC 采样处理及设备状态更新；
+//               调度风扇、雾化、按键、BMS、显示及通信任务；
+//               处理应用逻辑、设备 IO 控制及保护故障状态；
+//               维护系统运行相关信息
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void system_run(void);

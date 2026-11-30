@@ -313,7 +313,7 @@ static void app_display_logic(void)
         /* 更新风机及雾化功能图标。 */
         display.bit.percentageIcon = false;
         display.bit.fanIcon        = (System.logic.fan_mode  != 0U);
-        display.bit.mist           = (System.logic.mist_duty != 0U);
+        display.bit.mist           = (System.logic.mist_duty != 0U) || System.logic.mist_mode == MIST_MODE_CONTINUE;
 
         /* 长按风机或雾化按键时显示当前 SOC。 */
         if ((botton_getEvent(BUTTON_ITEM_FAN)  == BUTTON_EVENT_LONG_PRESS_HOLD) 

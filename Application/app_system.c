@@ -243,8 +243,8 @@ void system_run(void)
     /* 处理 ADC 采样缓存及滤波结果。 */
     app_sampling_task();
 
-    /*  */
-    app_logic_fan();
+    /*负载间的逻辑处理*/
+    app_logic_load();
 
     /* 按 1ms 周期调度系统任务。 */
     if (timer_base_Timing(&_timer_logic, 1U))
