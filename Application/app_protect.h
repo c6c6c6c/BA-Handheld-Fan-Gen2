@@ -35,7 +35,7 @@
  *        当电池电压低于配置阈值时，可触发欠压保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_BATTERY_LOW_V            3.0f
+#define PROTECT_BATTERY_LOW_V            3.025f
 
 /**
  * @brief 电池过压保护阈值
@@ -92,7 +92,7 @@
  *        当前配置为 10ms。
  *        具体用法及恢复条件由 app_protect.c 实现。
  */
-#define PROTECT_RECOVER_TIME_MS          2000U
+#define PROTECT_RECOVER_TIME_MS          3500U
 
 /**
  * @brief 实时故障确认时间

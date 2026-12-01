@@ -58,6 +58,18 @@ bool bms_soc_init(bms_battery_t *battery, float initial_soc_percent);
 *******************************************************************************/
 bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms);
 
+/*******************************************************************************
+//  Function   : bms_soc_force_set
+//  Description: 强制设置当前 SOC，并同步内部剩余容量
+//  Param      : battery     - 已通过 bms_soc_init() 绑定的电池对象
+//               soc_percent - 目标 SOC，单位 %，范围 0~100
+//  Return     : true：设置成功；false：对象、配置或 SOC 参数无效
+//  Others     : 清除静置、放空及不足 1mAh 的累计状态，避免后续更新立即覆盖目标值；
+//               不修改 SOH、循环次数及累计充放电量
+//  Author     : Chen Liang 2026-12-01
+*******************************************************************************/
+bool bms_soc_force_set(bms_battery_t *battery, float soc_percent);
+
 /***********************************************************************************************************************
 //  Function   : bms_soc_abs
 //  Description: 计算 float 类型数值的绝对值

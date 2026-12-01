@@ -46,8 +46,8 @@ const battery_config_t battery_config =
     .rest_current_ma      = 50.0f,    /**< 静置电流判断阈值，单位 mA */
     .rest_dvdt_v_per_s    = 0.02f,    /**< 静置电压变化率阈值，单位 V/s */
     .rest_time_ms         = 30000U,   /**< OCV 修正要求的连续静置时间，单位 ms */
-    .charge_efficiency    = 1.800f,   /**< 充电库仑积分修正系数 */
-    .discharge_efficiency = 1.250f    /**< 放电库仑积分修正系数 */
+    .charge_efficiency    = 1.100f,   /**< 充电库仑积分修正系数 */
+    .discharge_efficiency = 1.100f    /**< 放电库仑积分修正系数 */
 };
 
 
@@ -297,7 +297,7 @@ void app_bms_soc_update(uint16_t curr_adc)
 *******************************************************************************/
 double battery_current(const double adcValue[BMS_ADC_NUM])
 {
-#if 0
+#if 1
     /* 使用电池电流 ADC 采样值直接换算充放电电流。 */
     return bms_battery_current(adcValue[BMS_ADC_CURRENT], bms_battery.voltage_v);
 #else

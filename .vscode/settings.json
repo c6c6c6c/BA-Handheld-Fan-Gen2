@@ -3,7 +3,7 @@
         "cmake"
     ],
     "files.exclude": {
-        //"**Project/App-Project": true,
+        "**Project/App-Project": true,
         "**Projects/Boot-Project": true,
         "**Projects/Test-Project": true,
 
@@ -41,7 +41,7 @@
         "**/Other": true,
     },
     "search.exclude": {
-        //"**Project/App-Project": true,
+        "**Project/App-Project": true,
         "**Projects/Boot-Project": true,
         "**Projects/Test-Project": true,
 

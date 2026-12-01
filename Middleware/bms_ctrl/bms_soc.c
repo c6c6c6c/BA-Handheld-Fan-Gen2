@@ -27,7 +27,7 @@
 static const BmsSocOcvPoint s_ocv_table[] =
 {
     /* Voltage    SOC     Charge(mA) */
-    {2.9200f,      0U,     2400U},
+    {3.1500f,      0U,     2400U},
     {3.2000f,     50U,     2400U},
     {3.3250f,    100U,     2395U},
     {3.3650f,    150U,     2394U},
@@ -383,11 +383,11 @@ static double bms_soc_discharge_efficiency(const  battery_config_t *config,batte
 {
 	double discharge_efficiency = (double)config->discharge_efficiency;
 	
-	discharge_efficiency += ((soc_info->soc - soc_info->static_soc) * 1.75);
+	discharge_efficiency += ((soc_info->soc - soc_info->static_soc) * 1.45);
 
 	if(discharge_efficiency <= 0)
     {
-		discharge_efficiency = 0.01;
+		discharge_efficiency = 0.0001;
     }
 	
 	if(s_soc.rest_ms >= config->rest_time_ms && soc_info->static_soc > soc_info->soc)
@@ -409,27 +409,21 @@ static double bms_soc_discharge_efficiency(const  battery_config_t *config,batte
 ***********************************************************************************************************************/
 static double bms_soc_charge_efficiency(const  battery_config_t *config,battery_soc_t *soc_info, bms_battery_t *battery)
 {
-    double          charge_efficiency = 0;
-    double          diff              = soc_info->static_soc - soc_info->soc;
+	double charge_efficiency = (double)config->charge_efficiency;
+	
+	charge_efficiency += ((soc_info->static_soc - soc_info->soc) * 1.35);
 
-    if(diff > 0)
+	if(charge_efficiency <= 0)
     {
-        charge_efficiency = diff * 0.074;
+		charge_efficiency = 0.0001;
+    }
+	
+	if(s_soc.rest_ms >= config->rest_time_ms && soc_info->static_soc > soc_info->soc)
+	{
+		charge_efficiency = 0;
+	}
 
-        if(charge_efficiency > (double)config->charge_efficiency || battery->state == BAT_STATE_FULL)
-        {
-            charge_efficiency = (double)config->charge_efficiency;
-        }
-        else if(charge_efficiency < 0.074)
-        {
-            charge_efficiency = 0.074;
-        }
-    }
-    else
-    {
-        charge_efficiency = 0;
-    }
-	return charge_efficiency;
+    return charge_efficiency;
 }
  
 /***********************************************************************************************************************
@@ -571,15 +565,8 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
         s_soc.rest_ms = 0U;
     }
 
-	//放电电压补偿
-	if(battery->state == BAT_STATE_DISCHARGING)
-	{
-		soc_info->static_soc = bms_soc_from_ocv(battery->voltage_v - (0.000063f * battery->current_ma));
-	}
-	else
-	{
-	    soc_info->static_soc = bms_soc_from_ocv(battery->voltage_v);
-	}
+	//充放电电压补偿
+	soc_info->static_soc = bms_soc_from_ocv(battery->voltage_v - (0.000061f * battery->current_ma));
 
     /*
      * 放空端点判定：
@@ -660,6 +647,50 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
     /* 保存本次电压，供下一周期计算电压变化速率。 */
     s_soc.last_voltage_v   = battery->voltage_v;
     s_soc.has_last_voltage = true;
+
+    return true;
+}
+
+
+/***********************************************************************************************************************
+//  Function   : bms_soc_force_set
+//  Description: 强制设置当前 SOC，并同步内部剩余容量
+//  Param      : battery     - 已通过 bms_soc_init() 绑定的电池对象
+//               soc_percent - 目标 SOC，单位 %，范围 0~100
+//  Return     : true：设置成功；false：对象、配置或 SOC 参数无效
+//  Others     : 清除静置、放空及不足 1mAh 的累计状态，避免后续更新立即覆盖目标值；
+//               不修改 SOH、循环次数及累计充放电量
+//  Author     : Chen Liang 2026-12-01
+***********************************************************************************************************************/
+bool bms_soc_force_set(bms_battery_t *battery, float soc_percent)
+{
+    /* 检查对象仍为初始化时绑定的实例，并拒绝 NaN 及越界 SOC。 */
+    if ((battery == NULL)
+    ||  (battery != s_soc.owner)
+    ||  (battery->configInfo != s_soc.config)
+    ||  !bms_soc_config_valid(battery->configInfo)
+    ||  !(soc_percent >= 0.0f)
+    ||  !(soc_percent <= BMS_SOC_PERCENT_FULL))
+    {
+        return false;
+    }
+
+    /* 根据目标 SOC 反算内部高精度剩余容量。 */
+    s_soc.remaining_capacity_mah =
+        (double)battery->configInfo->design_capacity_mah *
+        ((double)soc_percent / (double)BMS_SOC_PERCENT_FULL);
+
+    /* 同步对外可见的 SOC 和剩余容量。 */
+    battery->soc_info.soc                    = soc_percent;
+    battery->soc_info.remaining_capacity_mah = (float)s_soc.remaining_capacity_mah;
+
+    /* 从强制设置后的状态重新开始端点、静置及小数电量累计。 */
+    s_soc.rest_ms                 = 0U;
+    s_soc.empty_ms                = 0U;
+    s_soc.charge_fraction_mah     = 0.0;
+    s_soc.discharge_fraction_mah  = 0.0;
+    s_soc.last_voltage_v          = 0.0f;
+    s_soc.has_last_voltage        = false;
 
     return true;
 }

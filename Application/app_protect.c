@@ -159,15 +159,20 @@ static bool protect_currentHigh_check(float current_ma)
 *******************************************************************************/
 static protect_fault_t app_protect_hold(const protect_fault_t *real)
 {
-    /* 各故障位的连续触发确认计数器。 */
-    static uint32_t fault_detect_cnt[PROTECT_FAULT_NUM] = {0U};
-
-    /* 各故障位的连续恢复确认计数器。 */
-    static uint32_t fault_recover_cnt[PROTECT_FAULT_NUM] = {0U};
-
-    /* 经防抖及恢复延时处理后的保持故障位域。 */
-    static protect_fault_t result = {0};
-
+   
+    static uint32_t fault_detect_cnt[PROTECT_FAULT_NUM]  = {0U};/* 各故障位的连续触发确认计数器。 */
+    static uint32_t fault_recover_cnt[PROTECT_FAULT_NUM] = {0U};/* 各故障位的连续恢复确认计数器。 */
+    static protect_fault_t result = {0};                        /* 经防抖及恢复延时处理后的保持故障位域。 */
+    const  uint32_t fault_detect_list[PROTECT_FAULT_NUM] =      /* 各故障位的连续恢复确认计数器。 */
+    {
+        100,                     
+        PROTECT_DETECT_TIME_MS,
+        PROTECT_DETECT_TIME_MS,
+        PROTECT_DETECT_TIME_MS,
+        PROTECT_DETECT_TIME_MS,
+        PROTECT_DETECT_TIME_MS,
+        PROTECT_DETECT_TIME_MS
+    };
     uint8_t i;
 
     /*
@@ -215,7 +220,7 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
              */
             if (!result_bit)
             {
-                if (fault_detect_cnt[i] < PROTECT_DETECT_TIME_MS)
+                if (fault_detect_cnt[i] < fault_detect_list[i])
                 {
                     fault_detect_cnt[i]++;
                 }

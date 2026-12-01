@@ -220,7 +220,7 @@ double bms_battery_current(uint32_t pgaAdc, double vbat)
      * 合并固定系数后：I_mA = (ADC_PGA - ZERO_ADC) × VCCA × MA_PER_CODE_V
      */
     return ((double)pgaAdc + (double)offect - BMS_BATTERY_CURRENT_ZERO_ADC) *
-           vbat * BMS_BATTERY_CURRENT_MA_PER_CODE_V;
+           vbat * BMS_BATTERY_CURRENT_MA_PER_CODE_V * 1.1;
 }
 
 

@@ -180,16 +180,12 @@ static void app_display_dev(void)
 static void app_display_convert(void)
 {
     /* 转换 DIG1 段码，非法索引关闭对应数码管。 */
-    aip650e.show[0] =
-        display.bit.showNum[1] >= sizeof(aip650e_seglist1)
-        ? 0U
-        : aip650e_seglist1[display.bit.showNum[1]];
+    aip650e.show[0] = display.bit.showNum[1] >= sizeof(aip650e_seglist1)
+                      ? 0U : aip650e_seglist1[display.bit.showNum[1]];
 
     /* 转换 DIG2 段码，非法索引关闭对应数码管。 */
-    aip650e.show[1] =
-        display.bit.showNum[2] >= sizeof(aip650e_seglist2)
-        ? 0U
-        : aip650e_seglist2[display.bit.showNum[2]];
+    aip650e.show[1] = display.bit.showNum[2] >= sizeof(aip650e_seglist2)
+                      ? 0U : aip650e_seglist2[display.bit.showNum[2]];
 
     /* 控制百位数字 1 对应的独立笔段。 */
     aip650e.show[3] = display.bit.showNum[0] == 1U ? 0x03U : 0U;
@@ -222,9 +218,9 @@ static void app_display_showNum(uint8_t num, bool IsDisplay)
         display.bit.showNum[0] = (num >= 100U);
 
         /* 十位小于 10 时关闭显示。 */
-        display.bit.showNum[1] = num >= 10U
-                               ? (num / 10U) % 10U
-                               : APP_DISPLAY_NUM_BLANK;
+        //display.bit.showNum[1] = num >= 10U ? (num / 10U) % 10U : APP_DISPLAY_NUM_BLANK;
+		
+		display.bit.showNum[1] = (num / 10U) % 10U;
 
         /* 设置个位数字。 */
         display.bit.showNum[2] = num % 10U;
@@ -288,7 +284,7 @@ static bool power_off_charging_detection()
 *******************************************************************************/
 static bool power_off_low_battery_detection()
 {
-    if(System.logic.power == 1 && bms_battery.soc_info.soc < 10.5)
+    if(System.logic.power == 1 && bms_battery.soc_info.soc < 0.5)
     {
         return true;
     }
@@ -300,7 +296,8 @@ static bool power_off_low_battery_detection()
 //  Description: 根据设备状态更新 APP 数码管内容及亮度
 //  Param      : None
 //  Return     : None
-//  Others     : 开机默认显示风机档位，按键长按时显示 SOC；关机充电或开机低电量时按定时器交替显示 SOC 和空白；有显示标志时亮度恢复至 4 级，超过 10s 无操作调至 1 级；充电/低电量提示分支最终将亮度设为 1 级
+//  Others     : 开机默认显示风机档位，按键长按时显示 SOC；关机充电或开机低电量时按定时器交替显示 SOC 和空白；
+                 有显示标志时亮度恢复至 4 级，超过 10s 无操作调至 1 级；充电/低电量提示分支最终将亮度设为 1 级
 //  Author     : Chen Liang 2026-10-27
 *******************************************************************************/
 static void app_display_logic(void)
@@ -382,6 +379,7 @@ static void app_display_logic(void)
             if (timer_base_Count(&_timer_soc) < 500U)
             {
                 app_display_showNum(0U, false);
+				display.bit.percentageIcon = false;
             }
             else if (timer_base_Count(&_timer_soc) > 1000U)
             {
@@ -391,13 +389,136 @@ static void app_display_logic(void)
 
 		if(!power_off_low_battery_detection())
 		{
-			aip650e.ctrl.bit.brightness = BRIGHTNESS_1_LEVEL;
+			aip650e.ctrl.bit.brightness = BRIGHTNESS_2_LEVEL;
+			System.logic.display_flg    = true;
 		}
         
-        System.logic.display_flg = true;
+
+    }
+}
+
+/*******************************************************************************
+//  Function   : app_display_fault
+//  Description: 检测新增保护故障并通过数码管闪烁显示故障代码
+//  Param      : None
+//  Return     : None
+//  Others     : 比较当前锁存故障与上一次故障状态；
+//               仅提取本次新增的保护故障用于显示；
+//               检测到故障状态变化时重新启动闪烁计时；
+//               每 500ms 切换一次显示状态，共执行 6 个半周期；
+//               按预设优先级显示对应故障代码 F0～F5；
+//               闪烁结束后清除本次故障显示缓存；
+//               不修改系统保护故障锁存状态
+//  Author     : Chen Liang 2026-10-27
+*******************************************************************************/
+static void app_display_fault(void)
+{
+    static timer_base_t    _timer        = {0};
+    static protect_fault_t last_fault    = {0};
+    static protect_fault_t display_fault = {0};
+    static bool            blink_flg     = 0;
+
+    /* 获取当前系统锁存保护故障状态。 */
+    protect_fault_t *fault = &System.fault_hold;
+
+    /*
+     * 检测锁存保护故障状态是否发生变化。
+     *
+     * 通过异或运算提取变化位，
+     * 再与当前故障状态进行按位与运算，
+     * 仅保留本次由 0 变为 1 的新增故障。
+     */
+    if (last_fault.data != fault->data)
+    {
+        /* 清除上一次待显示的故障缓存。 */
+        display_fault.data = 0;
+
+        /* 提取本次新增的保护故障。 */
+        display_fault.data |= (last_fault.data ^ fault->data) & fault->data;
+		
+		if(display_fault.data == 0)
+		{
+			display_fault.data = fault->data;
+		}
+
+        /* 更新上一次故障状态。 */
+        last_fault.data = fault->data;
+
+        /* 重新启动故障闪烁显示。 */
+        blink_flg = true;
+        timer_base_Rst(&_timer);
     }
 	
-	
+
+    /*
+     * 每经过 500ms 减少一次闪烁计数。
+     * 通过计数值奇偶交替控制故障代码显示与熄灭。
+     */
+    if (timer_base_Count(&_timer) > 500U && display_fault.data)
+    {
+        blink_flg = !blink_flg;
+        timer_base_Rst(&_timer);
+    }
+
+    /* 存在需要显示的新增保护故障时，执行闪烁提示。 */
+    if (display_fault.data)
+    {
+        /* 默认清除数码管数字显示区域。 */
+        display.bit.showNum[0] = 0U;
+        display.bit.showNum[1] = APP_DISPLAY_NUM_BLANK;
+        display.bit.showNum[2] = APP_DISPLAY_NUM_BLANK;
+		display.bit.percentageIcon = false;
+
+        /*
+         * 偶数计数阶段显示故障代码。
+         * 奇数计数阶段保持数字区域空白。
+         */
+        if (blink_flg)
+        {
+            /* 按固定优先级选择本次新增故障。 */
+            if (display_fault.bit.batteryLow)
+            {
+                /* E0：电池低压保护。 */
+                display.bit.showNum[1] = 15;
+                display.bit.showNum[2] = 0;
+            }
+            else if (display_fault.bit.batteryHigh)
+            {
+                /* E1：电池过压保护。 */
+                display.bit.showNum[1] = 15;
+                display.bit.showNum[2] = 1;
+            }
+            else if (display_fault.bit.usbHigh)
+            {
+                /* E2：USB 输入过压保护。 */
+                display.bit.showNum[1] = 15;
+                display.bit.showNum[2] = 2;
+            }
+            else if (display_fault.bit.usbLow)
+            {
+                /* E3：USB 输入低压保护。 */
+                display.bit.showNum[1] = 15;
+                display.bit.showNum[2] = 3;
+            }
+            else if (display_fault.bit.tempHigh)
+            {
+                /* E4：温度过高保护。 */
+                display.bit.showNum[1] = 15;
+                display.bit.showNum[2] = 4;
+            }
+            else if (display_fault.bit.currentHigh)
+            {
+                /* E5：电流过大保护。 */
+                display.bit.showNum[1] = 15;
+                display.bit.showNum[2] = 5;
+            }
+            else
+            {
+                /* 不存在可识别的故障代码时，清除显示请求。 */
+                display_fault.data = 0;
+            }
+        }
+    }
 }
 
 #endif /* APP_PROJECT */
@@ -580,6 +701,8 @@ void app_display_task(void)
 #ifdef APP_PROJECT
     /* Application 设备运行状态显示。 */
     app_display_logic();
+	
+	app_display_fault();
 #endif
 
 #ifdef BOOT_PROJECT
