@@ -14,6 +14,7 @@
 #include "app_system.h"
 #include "sleep.h" 
 #include "bms.h"
+#include "app_bms.h"
 
 #include "bsp_adc.h"
 #include "bsp_gpio.h"
@@ -32,10 +33,16 @@
 #include "timer_base.h"
 
 #include "fan_protocol.h"
+
+#include "aip650e.h"
 /* Macro -------------------------------------------------------------------------------------------------------------*/
 
 /* 满足休眠条件后，延迟进入低功耗的时间，单位 ms。 */
-#define SYSTEM_SLEEP_DELAY_TIME    (3000U)
+#define SYSTEM_SLEEP_DELAY_TIME        (3000U)
+
+
+/* 满足休眠条件后，延迟进入低功耗的时间，单位 ms。 */
+#define SYSTEM_SLEEP_SOC_DELAY_TIME    (10000U)
 
 /* Variables ---------------------------------------------------------------------------------------------------------*/
 
@@ -48,16 +55,49 @@ LL_UTILS_PLLInitTypeDef UTILS_PLLInitStruct = {LL_RCC_PLL_MUL9};
 LL_UTILS_ClkInitTypeDef UTILS_ClkInitStruct = {LL_RCC_SYSCLK_DIV_1, LL_RCC_APB1_DIV_1};
 
 /*******************************************************************************
-//  Function   : sleep_can_enter
+//  Function   : sleep_power_handle
 //  Description: 判断当前系统是否满足休眠条件
 //  Param      : None
 //  Return     : bool，true 表示电源按键未按下且 USB 未接入；false 表示不满足
 //  Others     : 依据电源按键当前状态及 System.logic.usb_present 判断；不检查其他业务状态
 //  Author     : Chen Liang 2026-11-19
 *******************************************************************************/
-static bool sleep_can_enter(void)
+static void sleep_power_handle(void)
 {
-    return (botton_getCurrState(BUTTON_ITEM_POWER) != BUTTON_PRESS) && (System.logic.usb_present == 0U);
+	bool state = (botton_getCurrState(BUTTON_ITEM_POWER) != BUTTON_PRESS) && (System.logic.usb_present == 0U);
+
+	if(state)
+	{
+		sleep_ctrl.count ++;
+	}
+	else
+	{
+		sleep_ctrl.count = 0U;
+	}
+}
+
+/*******************************************************************************
+//  Function   : sleep_soc_handle
+//  Description: 判断当前系统是否满足休眠条件
+//  Param      : None
+//  Return     : bool，true 表示电源按键未按下且 USB 未接入；false 表示不满足
+//  Others     : 依据电源按键当前状态及 System.logic.usb_present 判断；不检查其他业务状态
+//  Author     : Chen Liang 2026-11-19
+*******************************************************************************/
+static void sleep_soc_handle(void)
+{
+	bool state = bms_battery.soc_info.soc < 0.5 &&
+		    ((System.logic.usb_present == 1U && System.io_real.bit.vin_ctrl == true)
+		   || System.logic.usb_present == 0U);
+
+	if(state)
+	{
+		sleep_ctrl.soc_count ++;
+	}
+	else
+	{
+		sleep_ctrl.soc_count = 0U;
+	}
 }
 
 
@@ -298,56 +338,50 @@ void enter_stop_mode(void)
 *******************************************************************************/
 void sleep_1ms_task(void)
 {
-    if (!sleep_can_enter())
+	sleep_power_handle();
+	sleep_soc_handle();
+    
+    if (sleep_ctrl.count     > SYSTEM_SLEEP_DELAY_TIME
+	||  sleep_ctrl.soc_count > SYSTEM_SLEEP_SOC_DELAY_TIME)
     {
-        sleep_ctrl.count = 0U;
-        return;
-    }
+		sleep_ctrl.count     = 0U;
+		sleep_ctrl.soc_count = 0U;
 
-    if (sleep_ctrl.count < SYSTEM_SLEEP_DELAY_TIME)
-    {
-        ++sleep_ctrl.count;
-    }
+		aip650_clear();
+		
+		/* 配置休眠期间的 GPIO 状态及唤醒引脚。 */
+		gpio_sleep_open();
 
-    if (sleep_ctrl.count < SYSTEM_SLEEP_DELAY_TIME)
-    {
-        return;
-    }
+		/* 关闭采样、定时器及通信模块。 */
+		bsp_adc_Deinit();
+		bsp_pga2_Deinit();
+		bsp_tim1_Deinit();
+		bsp_tim3_Deinit();
+		bsp_tim16_Deinit();
+		fan_protocol_Deinit();
 
-    sleep_ctrl.count = 0U;
+		/*
+		 * 进入低功耗，唤醒后继续执行。
+		 * 外设恢复前，应确保系统时钟及时间基准已恢复。
+		 */
+		enter_stop_mode();
+	   
 
-    /* 配置休眠期间的 GPIO 状态及唤醒引脚。 */
-    gpio_sleep_open();
+		/* 恢复 GPIO 和采样模块。 */
+		bsp_gpio_Init();
+		bsp_pga2_Init();
+		bsp_adc_Init();
+		bsp_adc_Start();
 
-    /* 关闭采样、定时器及通信模块。 */
-    bsp_adc_Deinit();
-    bsp_pga2_Deinit();
-    bsp_tim1_Deinit();
-    bsp_tim3_Deinit();
-    bsp_tim16_Deinit();
-    fan_protocol_Deinit();
-
-    /*
-     * 进入低功耗，唤醒后继续执行。
-     * 外设恢复前，应确保系统时钟及时间基准已恢复。
-     */
-	enter_stop_mode();
-   
-
-    /* 恢复 GPIO 和采样模块。 */
-    bsp_gpio_Init();
-    bsp_pga2_Init();
-    bsp_adc_Init();
-    bsp_adc_Start();
-
-    /* 恢复定时器及通信模块。 */
-    bsp_tim3_Init();
-    bsp_tim3_Start();
-    bsp_tim1_Init();
-    bsp_tim16_Init();
-    fan_protocol_Init();
-	
-	System.soc_sleep = true;
+		/* 恢复定时器及通信模块。 */
+		bsp_tim3_Init();
+		bsp_tim3_Start();
+		bsp_tim1_Init();
+		bsp_tim16_Init();
+		fan_protocol_Init();
+		
+		System.soc_sleep = true;
+	}
 }
 
 

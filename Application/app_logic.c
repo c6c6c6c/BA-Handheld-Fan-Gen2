@@ -117,7 +117,7 @@ void btn_fan_event(button_event_t event, uint16_t triggerInterval)
     switch (event)
     {
         case BUTTON_EVENT_LONG_PRESS_HOLD:
-
+			System.logic.display_flg = true;
             /* 长按保持期间累计计数，达到阈值后清零。 */
             if (++Cnt >= triggerInterval)
             {
@@ -167,7 +167,7 @@ void btn_mist_event(button_event_t event, uint16_t triggerInterval)
     switch (event)
     {
         case BUTTON_EVENT_LONG_PRESS_HOLD:
-
+			System.logic.display_flg = true;
             /* 长按保持期间累计计数，达到阈值后清零。 */
             if (++Cnt >= triggerInterval)
             {
@@ -311,7 +311,7 @@ void usb_in_event(void)
 *******************************************************************************/
 void app_dev_limit(void)
 {
-	const float limit_v[FAN_MODE_TYPE_NUM] = {0.0 , 3.15 , 3.13 , 3.10 , 3.08 , 3.05};
+	const float limit_v[FAN_MODE_TYPE_NUM] = {0.0 , 3.10 , 3.095 , 3.09 , 3.85 , 3.8};
 	static timer_base_t _timer = {0};
 	
     /* 电池 SOC 低于 10.5% 时关闭风扇及雾化。 */
@@ -320,6 +320,13 @@ void app_dev_limit(void)
         System.logic.mist_mode = MIST_MODE_CLOSE;
         System.logic.fan_mode  = FAN_MODE_0;
     }
+//	else if(bms_battery.soc_info.soc < 3.5)
+//	{
+//		if(System.logic.fan_mode >= FAN_MODE_5 && System.logic.fan_mode <= FAN_MODE_4)
+//		{
+//			System.logic.fan_mode = FAN_MODE_3;
+//		}
+//	}
 	
 	//if(!timer_base_Timing(&_timer,SAMPLE_ACCUM_COUNT))return;
 	if(!timer_base_Timing(&_timer,600))return;

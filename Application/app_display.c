@@ -353,7 +353,7 @@ static void app_display_logic(void)
         timer_base_Rst(&_timer);
 
         System.logic.display_flg    = false;
-        aip650e.ctrl.bit.brightness = BRIGHTNESS_4_LEVEL;
+        aip650e.ctrl.bit.brightness = BRIGHTNESS_7_LEVEL;
     }
     /* 无操作超过 10s 后降低显示亮度。 */
     else if (timer_base_Count(&_timer) > 10000U)
@@ -392,8 +392,10 @@ static void app_display_logic(void)
 			aip650e.ctrl.bit.brightness = BRIGHTNESS_2_LEVEL;
 			System.logic.display_flg    = true;
 		}
-        
-
+		else
+		{
+			aip650e.ctrl.bit.brightness = BRIGHTNESS_7_LEVEL;
+		}
     }
 }
 
