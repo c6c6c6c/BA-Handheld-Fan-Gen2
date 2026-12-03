@@ -697,7 +697,7 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
         s_soc.coeff_delay_ms++;
 
         /* 等待计数达到 20 后更新电压补偿系数。 */
-        if (s_soc.coeff_delay_ms >= 20)
+        if (s_soc.coeff_delay_ms >= 28)
         {
             s_soc.coeff_val    = bms_soc_abs(s_soc.last_voltage - battery->voltage_v) / bms_soc_abs(battery->current_ma - s_soc.last_curr);
             s_soc.coeff_val    = bms_soc_abs(s_soc.coeff_val);

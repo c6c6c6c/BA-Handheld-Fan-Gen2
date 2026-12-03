@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="940" viewBox="0 0 1000 940" role="img" aria-labelledby="title desc">
+  <title id="title">启动与 STOP 唤醒初始化流程</title>
+  <desc id="desc">展示 SOC 未初始化时的采样稳定判断、正常启动初始化和 STOP 唤醒向下校正流程。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#475569"/></marker>
+    <style>
+      .bg{fill:#f8fafc}.node{fill:#fff;stroke:#2563eb;stroke-width:2}.decision{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2}.normal{fill:#ecfdf5;stroke:#059669;stroke-width:2}.wake{fill:#fff7ed;stroke:#ea580c;stroke-width:2}.end{fill:#f5f3ff;stroke:#7c3aed;stroke-width:2}.line{fill:none;stroke:#475569;stroke-width:2;marker-end:url(#arrow)}.title{font:700 25px 'Microsoft YaHei',sans-serif;fill:#0f172a}.text{font:16px 'Microsoft YaHei',sans-serif;fill:#0f172a;text-anchor:middle}.small{font:14px 'Microsoft YaHei',sans-serif;fill:#475569;text-anchor:middle}.tag{font:700 14px 'Microsoft YaHei',sans-serif;fill:#1d4ed8;text-anchor:middle}
+    </style>
+  </defs>
+  <rect class="bg" width="1000" height="940" rx="20"/>
+  <text class="title" x="500" y="42" text-anchor="middle">启动与 STOP 唤醒初始化流程</text>
+
+  <rect class="node" x="350" y="70" width="300" height="52" rx="12"/><text class="text" x="500" y="102">进入 SOC 初始化阶段</text>
+  <path class="line" d="M500 122 V150"/>
+  <rect class="node" x="350" y="150" width="300" height="52" rx="12"/><text class="text" x="500" y="182">读取当前电压和电流</text>
+  <path class="line" d="M500 202 V230"/>
+  <polygon class="decision" points="500,230 690,300 500,370 310,300"/>
+  <text class="text" x="500" y="294"><tspan x="500">电压差小于 20 mV</tspan><tspan x="500" dy="22">且电流差小于 30 mA？</tspan></text>
+
+  <path class="line" d="M310 300 H150 V210 H350"/><text class="tag" x="260" y="286">否：保存采样，Cnt 不清零</text>
+  <path class="line" d="M500 370 V405"/><text class="tag" x="525" y="392">是</text>
+  <rect class="node" x="390" y="405" width="220" height="50" rx="12"/><text class="text" x="500" y="436">Cnt 加 1</text>
+  <path class="line" d="M500 455 V485"/>
+  <polygon class="decision" points="500,485 650,540 500,595 350,540"/><text class="text" x="500" y="546">是否为 STOP 唤醒？</text>
+
+  <path class="line" d="M350 540 H235 V625"/><text class="tag" x="300" y="526">否：正常启动</text>
+  <polygon class="decision" points="235,625 345,670 235,715 125,670"/><text class="text" x="235" y="676">Cnt 大于 20？</text>
+  <path class="line" d="M235 715 V750"/><text class="tag" x="255" y="738">是</text>
+  <rect class="normal" x="75" y="750" width="320" height="76" rx="12"/><text class="text" x="235" y="777"><tspan x="235">OCV 初始化 SOC 和容量</tspan><tspan x="235" dy="22">以 -18 mA 校准电流偏移</tspan></text>
+  <path class="line" d="M125 670 H55 V176 H350"/><text class="tag" x="82" y="656">否</text>
+
+  <path class="line" d="M650 540 H765 V625"/><text class="tag" x="710" y="526">是：唤醒恢复</text>
+  <polygon class="decision" points="765,625 875,670 765,715 655,670"/><text class="text" x="765" y="676">Cnt 大于 3？</text>
+  <path class="line" d="M765 715 V750"/><text class="tag" x="785" y="738">是</text>
+  <rect class="wake" x="605" y="750" width="320" height="76" rx="12"/><text class="text" x="765" y="777"><tspan x="765">查询 OCV SOC</tspan><tspan x="765" dy="22">仅在更低时向下修正</tspan></text>
+  <path class="line" d="M875 670 H950 V176 H650"/><text class="tag" x="918" y="656">否</text>
+
+  <path class="line" d="M235 826 V870 H500"/>
+  <path class="line" d="M765 826 V870 H500"/>
+  <rect class="end" x="330" y="850" width="340" height="60" rx="12"/><text class="text" x="500" y="875"><tspan x="500">soc_Init 置位、Cnt 清零</tspan><tspan x="500" dy="21">清除 System.soc_sleep</tspan></text>
+</svg>

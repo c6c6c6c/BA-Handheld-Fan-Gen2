@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900" viewBox="0 0 900 900" role="img" aria-labelledby="title desc">
+  <title id="title">SOC 计算总体流程</title>
+  <desc id="desc">从 ADC 采样、SOC 初始化、运行期积分和电压补偿，到端点校正及输出控制的总体流程。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#475569"/></marker>
+    <style>
+      .bg{fill:#f8fafc}.node{fill:#fff;stroke:#2563eb;stroke-width:2}.decision{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2}.init{fill:#ecfdf5;stroke:#059669;stroke-width:2}.action{fill:#fff7ed;stroke:#ea580c;stroke-width:2}.output{fill:#f5f3ff;stroke:#7c3aed;stroke-width:2}.line{fill:none;stroke:#475569;stroke-width:2;marker-end:url(#arrow)}.title{font:700 25px 'Microsoft YaHei',sans-serif;fill:#0f172a}.text{font:16px 'Microsoft YaHei',sans-serif;fill:#0f172a;text-anchor:middle}.small{font:14px 'Microsoft YaHei',sans-serif;fill:#475569;text-anchor:middle}.tag{font:700 14px 'Microsoft YaHei',sans-serif;fill:#1d4ed8;text-anchor:middle}
+    </style>
+  </defs>
+  <rect class="bg" width="900" height="900" rx="20"/>
+  <text class="title" x="450" y="42" text-anchor="middle">SOC 计算总体流程</text>
+
+  <rect class="node" x="300" y="70" width="300" height="54" rx="12"/><text class="text" x="450" y="103">ADC 电压和电流采样</text>
+  <path class="line" d="M450 124 V150"/>
+  <rect class="node" x="300" y="150" width="300" height="54" rx="12"/><text class="text" x="450" y="183">换算电池电压与电流</text>
+  <path class="line" d="M450 204 V230"/>
+  <polygon class="decision" points="450,230 610,290 450,350 290,290"/><text class="text" x="450" y="296">SOC 是否已初始化？</text>
+
+  <path class="line" d="M290 290 H175 V380"/><text class="tag" x="240" y="278">否</text>
+  <rect class="init" x="40" y="380" width="270" height="58" rx="12"/><text class="text" x="175" y="405"><tspan x="175">稳定性判断</tspan><tspan x="175" dy="21">并执行 OCV 初始化</tspan></text>
+  <path class="line" d="M175 438 V475"/>
+  <rect class="init" x="40" y="475" width="270" height="58" rx="12"/><text class="text" x="175" y="500"><tspan x="175">建立主 SOC</tspan><tspan x="175" dy="21">和剩余容量</tspan></text>
+
+  <path class="line" d="M610 290 H725 V380"/><text class="tag" x="660" y="278">是</text>
+  <rect class="action" x="590" y="380" width="270" height="58" rx="12"/><text class="text" x="725" y="405"><tspan x="725">按电流和时间</tspan><tspan x="725" dy="21">进行库仑积分</tspan></text>
+  <path class="line" d="M725 438 V475"/>
+  <rect class="action" x="590" y="475" width="270" height="58" rx="12"/><text class="text" x="725" y="500"><tspan x="725">动态或固定</tspan><tspan x="725" dy="21">端电压补偿</tspan></text>
+  <path class="line" d="M725 533 V570"/>
+  <polygon class="decision" points="725,570 855,620 725,670 595,620"/><text class="text" x="725" y="626">端点或静置条件？</text>
+  <path class="line" d="M725 670 V700"/>
+  <rect class="action" x="555" y="700" width="340" height="92" rx="12"/>
+  <text class="small" x="725" y="724"><tspan x="725">满充 → 校正为 100%</tspan><tspan x="725" dy="20">放空 → 校正为 0%</tspan><tspan x="725" dy="20">静置 → OCV 向下柔性修正</tspan><tspan x="725" dy="20">普通运行 → 保留积分结果</tspan></text>
+
+  <path class="line" d="M725 792 V820 H450"/>
+  <path class="line" d="M175 533 V820 H450"/>
+  <rect class="output" x="300" y="810" width="300" height="60" rx="12"/><text class="text" x="450" y="835"><tspan x="450">同步剩余容量和对外 SOC</tspan><tspan x="450" dy="21">进入显示、保护和休眠控制</tspan></text>
+</svg>

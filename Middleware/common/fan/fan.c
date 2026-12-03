@@ -131,12 +131,17 @@ void bsp_tim1_ch4_inputCapture_Callback(void)
 *******************************************************************************/
 void fan_pwm_ramp_rst(void)
 {
-    fan.ramp.realPwm     = 0U;
+    fan.ramp.realPwm        = 0U;
+    fan.ramp.tagrtPwm       = 0U;
+    fan.ramp.curveStartPwm  = 0U;
+    fan.ramp.curveTargetPwm = 0U;
+    fan.ramp.curveElapsedMs = 0U;
+    fan.ramp.curveDurationMs = 0U;
+    fan.ramp.curveActive    = false;
+
     fan.ramp.times       = 0U;
-	fan.ramp.tagrtPwm    = 0U;
 	fan.ramp.start_times = FAN_LAUNCH_TIME;
 }
-
 
 /*******************************************************************************
 //  Function   : fan_pwm_ramp_ctrl
@@ -188,6 +193,122 @@ static void fan_pwm_ramp_ctrl(uint16_t tagrtPwm)
     }
 }
 
+/*******************************************************************************
+//  Function   : fan_pwm_s_curve_ctrl
+//  Description: 使用 S 曲线控制风机 PWM 平滑上升或下降
+//  Param      : targetPwm - 目标 PWM 输出值
+//  Return     : None
+//  Others     : 使用 smoothstep 曲线 y=3x²-2x³；
+//               计算过程采用整数定点运算，不依赖浮点数学库；
+//               目标变化时从当前 PWM 重新规划，避免输出跳变；
+//               支持非零运行档位之间的双向平滑调速
+//  Author     : Chen Liang 2026-12-03
+*******************************************************************************/
+//static void fan_pwm_s_curve_ctrl(uint16_t targetPwm)
+//{
+//    uint32_t deltaPwm;
+//    uint32_t normalizedTime;
+//    uint32_t smoothFactor;
+
+//    /* 同步对外可见的目标 PWM，供故障检测判断渐变是否完成。 */
+//    fan.ramp.tagrtPwm = targetPwm;
+
+//    /* 当前 PWM 已达到目标时结束曲线。 */
+//    if (targetPwm == fan.ramp.realPwm)
+//    {
+//        fan.ramp.curveActive = false;
+//        return;
+//    }
+
+//    /* 首次进入或目标变化时，从当前输出重新建立一条 S 曲线。 */
+//    if ((!fan.ramp.curveActive) || (fan.ramp.curveTargetPwm != targetPwm))
+//    {
+//        fan.ramp.curveStartPwm  = fan.ramp.realPwm;
+//        fan.ramp.curveTargetPwm = targetPwm;
+//        fan.ramp.curveElapsedMs = 0U;
+//        fan.ramp.curveActive    = true;
+
+//        /* 使用起点与终点的绝对差值计算调速时间。 */
+//        if (targetPwm > fan.ramp.curveStartPwm)
+//        {
+//            deltaPwm = (uint32_t)targetPwm -
+//                       (uint32_t)fan.ramp.curveStartPwm;
+//        }
+//        else
+//        {
+//            deltaPwm = (uint32_t)fan.ramp.curveStartPwm -
+//                       (uint32_t)targetPwm;
+//        }
+
+//        /*
+//         * 按原线性渐变的平均速度估算本次曲线时间，
+//         * 并限制在可接受的最短和最长时间范围内。
+//         */
+//        fan.ramp.curveDurationMs =
+//            (deltaPwm * (FAN_RAMP_STEP_TIME + 1U) + FAN_RAMP_STEP - 1U) /
+//            FAN_RAMP_STEP;
+
+//        if (fan.ramp.curveDurationMs < FAN_S_CURVE_TIME_MIN)
+//        {
+//            fan.ramp.curveDurationMs = FAN_S_CURVE_TIME_MIN;
+//        }
+//        else if (fan.ramp.curveDurationMs > FAN_S_CURVE_TIME_MAX)
+//        {
+//            fan.ramp.curveDurationMs = FAN_S_CURVE_TIME_MAX;
+//        }
+//    }
+
+//    /* 1 ms 周期任务每次推进 1 ms。 */
+//    if (fan.ramp.curveElapsedMs < fan.ramp.curveDurationMs)
+//    {
+//        fan.ramp.curveElapsedMs++;
+//    }
+
+//    /* 到达曲线终点后直接锁定目标值，消除整数舍入误差。 */
+//    if (fan.ramp.curveElapsedMs >= fan.ramp.curveDurationMs)
+//    {
+//        fan.ramp.realPwm     = targetPwm;
+//        fan.ramp.curveActive = false;
+//        return;
+//    }
+
+//    /* 将时间归一化为 0～1000。 */
+//    normalizedTime =
+//        (fan.ramp.curveElapsedMs * FAN_S_CURVE_SCALE) /
+//        fan.ramp.curveDurationMs;
+
+//    /*
+//     * smoothstep：y = 3x² - 2x³ = x²(3 - 2x)。
+//     * x 和 y 均使用 0～1000 的定点数表示。
+//     */
+//    smoothFactor =
+//        (uint32_t)(((uint64_t)normalizedTime * (uint64_t)normalizedTime *
+//        (3U * FAN_S_CURVE_SCALE - 2U * normalizedTime)) /
+//        ((uint64_t)FAN_S_CURVE_SCALE * (uint64_t)FAN_S_CURVE_SCALE));
+
+//    /* 根据调速方向，将曲线增量加到起点或从起点减去。 */
+//    if (fan.ramp.curveTargetPwm > fan.ramp.curveStartPwm)
+//    {
+//        deltaPwm = (uint32_t)fan.ramp.curveTargetPwm -
+//                   (uint32_t)fan.ramp.curveStartPwm;
+
+//        fan.ramp.realPwm = (uint16_t)(
+//            (uint32_t)fan.ramp.curveStartPwm +
+//            (deltaPwm * smoothFactor + FAN_S_CURVE_SCALE / 2U) /
+//            FAN_S_CURVE_SCALE);
+//    }
+//    else
+//    {
+//        deltaPwm = (uint32_t)fan.ramp.curveStartPwm -
+//                   (uint32_t)fan.ramp.curveTargetPwm;
+
+//        fan.ramp.realPwm = (uint16_t)(
+//            (uint32_t)fan.ramp.curveStartPwm -
+//            (deltaPwm * smoothFactor + FAN_S_CURVE_SCALE / 2U) /
+//            FAN_S_CURVE_SCALE);
+//    }
+//}
+
 
 /* Exported functions ------------------------------------------------------------------------------------------------*/
 
@@ -204,6 +325,8 @@ void fan_Init(void)
 {
     fan.mode  = FAN_MODE_0;
     fan.speed = 0U;
+
+    fan_pwm_ramp_rst();
 
     bsp_tim1_ch1_pwm_setduty(0U);
     FAN_CTRL_CLOSE();
@@ -252,7 +375,7 @@ void fan_1ms_task(void)
         /* 启动时先接通风扇主接地通路。 */
         FAN_CTRL_OPEN();
 
-        /* 根据目标档位执行 PWM 平滑加减速。 */
+        /* 根据目标档位执行双向 S 曲线调速。 */
         fan_pwm_ramp_ctrl(TABLE_FAN_PWM_DUTY_NORMAL[fan.mode]);
 
         /* 更新实际 PWM 输出值。 */

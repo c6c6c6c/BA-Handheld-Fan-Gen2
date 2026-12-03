@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="1120" viewBox="0 0 1100 1120" role="img" aria-labelledby="title desc">
+  <title id="title">运行期积分与动态补偿流程</title>
+  <desc id="desc">展示 bms_soc_update 的输入检查、充放电积分、动态补偿系数、端点校正和结果同步流程。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#475569"/></marker>
+    <style>
+      .bg{fill:#f8fafc}.node{fill:#fff;stroke:#2563eb;stroke-width:2}.decision{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2}.charge{fill:#ecfdf5;stroke:#059669;stroke-width:2}.discharge{fill:#fff1f2;stroke:#e11d48;stroke-width:2}.action{fill:#fff7ed;stroke:#ea580c;stroke-width:2}.end{fill:#f5f3ff;stroke:#7c3aed;stroke-width:2}.error{fill:#fef2f2;stroke:#dc2626;stroke-width:2}.line{fill:none;stroke:#475569;stroke-width:2;marker-end:url(#arrow)}.title{font:700 25px 'Microsoft YaHei',sans-serif;fill:#0f172a}.text{font:16px 'Microsoft YaHei',sans-serif;fill:#0f172a;text-anchor:middle}.small{font:14px 'Microsoft YaHei',sans-serif;fill:#475569;text-anchor:middle}.tag{font:700 14px 'Microsoft YaHei',sans-serif;fill:#1d4ed8;text-anchor:middle}
+    </style>
+  </defs>
+  <rect class="bg" width="1100" height="1120" rx="20"/>
+  <text class="title" x="550" y="42" text-anchor="middle">运行期积分与动态补偿流程</text>
+
+  <rect class="node" x="400" y="70" width="300" height="52" rx="12"/><text class="text" x="550" y="102">进入 bms_soc_update</text>
+  <path class="line" d="M550 122 V150"/>
+  <polygon class="decision" points="550,150 755,215 550,280 345,215"/><text class="text" x="550" y="209"><tspan x="550">对象、配置、时间</tspan><tspan x="550" dy="22">及采样是否有效？</tspan></text>
+  <path class="line" d="M345 215 H170 V300"/><text class="tag" x="290" y="201">否</text>
+  <rect class="error" x="35" y="300" width="270" height="70" rx="12"/><text class="text" x="170" y="327"><tspan x="170">清除连续计时和电压基准</tspan><tspan x="170" dy="22">返回 false</tspan></text>
+  <path class="line" d="M550 280 V305"/><text class="tag" x="570" y="296">是</text>
+  <rect class="node" x="400" y="305" width="300" height="52" rx="12"/><text class="text" x="550" y="337">计算原始电量增量 ΔQ</text>
+  <path class="line" d="M550 357 V385"/>
+  <polygon class="decision" points="550,385 690,440 550,495 410,440"/><text class="text" x="550" y="446">电流方向？</text>
+
+  <path class="line" d="M410 440 H190 V525"/><text class="tag" x="300" y="426">大于 0</text>
+  <rect class="charge" x="45" y="525" width="290" height="70" rx="12"/><text class="text" x="190" y="552"><tspan x="190">计算充电动态倍率</tspan><tspan x="190" dy="22">剩余容量增加</tspan></text>
+  <path class="line" d="M550 495 V525"/><text class="tag" x="580" y="512">等于 0</text>
+  <rect class="node" x="405" y="525" width="290" height="70" rx="12"/><text class="text" x="550" y="566">剩余容量不变</text>
+  <path class="line" d="M690 440 H910 V525"/><text class="tag" x="800" y="426">小于 0</text>
+  <rect class="discharge" x="765" y="525" width="290" height="70" rx="12"/><text class="text" x="910" y="552"><tspan x="910">计算放电动态倍率</tspan><tspan x="910" dy="22">剩余容量减少</tspan></text>
+
+  <path class="line" d="M190 595 V625 H550"/>
+  <path class="line" d="M550 595 V625"/>
+  <path class="line" d="M910 595 V625 H550"/>
+  <rect class="node" x="385" y="615" width="330" height="58" rx="12"/><text class="text" x="550" y="650">容量限幅并换算主 SOC</text>
+  <path class="line" d="M550 673 V705"/>
+  <rect class="node" x="385" y="705" width="330" height="58" rx="12"/><text class="text" x="550" y="740">判断静置并累计 rest_ms</text>
+  <path class="line" d="M550 763 V790"/>
+  <polygon class="decision" points="550,790 735,850 550,910 365,850"/><text class="text" x="550" y="844"><tspan x="550">电流变化是否满足</tspan><tspan x="550" dy="22">动态系数触发条件？</tspan></text>
+
+  <path class="line" d="M365 850 H205 V925"/><text class="tag" x="310" y="836">否</text>
+  <rect class="node" x="55" y="925" width="300" height="62" rx="12"/><text class="text" x="205" y="952"><tspan x="205">更新电流与电压基准</tspan><tspan x="205" dy="21">选择已有动态或固定系数</tspan></text>
+  <path class="line" d="M735 850 H895 V925"/><text class="tag" x="790" y="836">是</text>
+  <rect class="action" x="745" y="925" width="300" height="62" rx="12"/><text class="text" x="895" y="952"><tspan x="895">等待 20 次并计算动态系数</tspan><tspan x="895" dy="21">未完成时使用固定系数</tspan></text>
+
+  <path class="line" d="M205 987 V1015 H550"/>
+  <path class="line" d="M895 987 V1015 H550"/>
+  <rect class="action" x="370" y="1005" width="360" height="54" rx="12"/><text class="text" x="550" y="1038">补偿端电压并查表得到 coeff_soc</text>
+  <path class="line" d="M550 1059 V1082"/>
+  <rect class="end" x="330" y="1072" width="440" height="38" rx="12"/><text class="small" x="550" y="1097">检查满充、放空、静置修正并同步运行数据</text>
+</svg>

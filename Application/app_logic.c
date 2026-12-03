@@ -15,7 +15,9 @@
 
 #include "bsp_tim16.h"
 
+
 #include "app_sampling.h"
+#include "app_protect.h"
 #include "app_system.h"
 #include "app_logic.h"
 #include "app_bms.h"
@@ -311,7 +313,8 @@ void usb_in_event(void)
 *******************************************************************************/
 void app_dev_limit(void)
 {
-	const float limit_v[FAN_MODE_TYPE_NUM] = {0.0 , 3.10 , 3.095 , 3.09 , 3.85 , 3.8};
+	const float    limit_V[FAN_MODE_TYPE_NUM] = {0.0 , 3.10 , 3.092 , 3.084 , 3.076 , 3.068};
+	//const uint32_t limit_I[FAN_MODE_TYPE_NUM] = {0.0 , 2400 , 2000 , 1900 , 1600 , 1500};
 	static timer_base_t _timer = {0};
 	
     /* 电池 SOC 低于 10.5% 时关闭风扇及雾化。 */
@@ -320,29 +323,23 @@ void app_dev_limit(void)
         System.logic.mist_mode = MIST_MODE_CLOSE;
         System.logic.fan_mode  = FAN_MODE_0;
     }
-//	else if(bms_battery.soc_info.soc < 3.5)
-//	{
-//		if(System.logic.fan_mode >= FAN_MODE_5 && System.logic.fan_mode <= FAN_MODE_4)
-//		{
-//			System.logic.fan_mode = FAN_MODE_3;
-//		}
-//	}
 	
-	//if(!timer_base_Timing(&_timer,SAMPLE_ACCUM_COUNT))return;
-	if(!timer_base_Timing(&_timer,600))return;
+	if(!timer_base_Timing(&_timer,SAMPLE_ACCUM_COUNT))return;
+	
 	
 	if(System.logic.power == false || System.logic.fan_mode == FAN_MODE_0)
 	{
 		System.logic.limit_level = FAN_MODE_5;
 	}
 	
-	if(bms_battery.voltage_v < limit_v[System.logic.limit_level])
+	if(bms_battery.voltage_v < limit_V[System.logic.limit_level])
 	{
 		if(System.logic.limit_level < FAN_MODE_1)
 		{
 			System.logic.limit_level ++;
 			System.logic.limit_update = true;
 		}
+		
 	}
 	
 	if(System.logic.fan_mode < System.logic.limit_level && System.logic.fan_mode != FAN_MODE_0)

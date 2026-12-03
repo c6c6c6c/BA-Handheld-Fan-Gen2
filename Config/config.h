@@ -9,7 +9,7 @@
 #define CONFIG_H
 
 /** 固件版本字符串，发布新固件时手动更新。 */
-#define FIRMWARE_VERSION       "V1.0.1"
+#define FIRMWARE_VERSION       "V1.0.2"
 
 /** 编译日期的数字分量，由编译器自动生成。 */
 #define FIRMWARE_BUILD_YEAR    ((__DATE__[7] - '0') * 1000U + \

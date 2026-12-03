@@ -24,10 +24,18 @@
 #define FAN_RAMP_STEP               4    /** PWM 占空比每次调整的步进值 */
 #define FAN_RAMP_STEP_TIME          15   /** PWM 占空比渐变的时间间隔，单位 ms */
 
+/** S 曲线计算使用的归一化满量程。 */
+#define FAN_S_CURVE_SCALE           1000U
+
+/** S 曲线调速的最短和最长时间，单位 ms。 */
+#define FAN_S_CURVE_TIME_MIN        300U
+
 #define FAN_START_PWM               350
 
 #define FAN_LAUNCH_PWM              400
 #define FAN_LAUNCH_TIME             800
+#define FAN_S_CURVE_TIME_MAX        3000U
+
 /*
  * 电池电压获取接口预留。
  * 后续可根据电池电压动态限制风扇输出功率。
@@ -79,10 +87,17 @@ typedef enum
  */
 typedef struct
 {
-	uint32_t start_times;        /**< 当前实际 PWM 输出值 */
-    uint16_t realPwm;            /**< 当前实际 PWM 输出值 */
-	uint16_t tagrtPwm;            /**< 当前实际 PWM 输出值 */
+    uint16_t realPwm;             /**< 当前实际 PWM 输出值 */
+    uint16_t tagrtPwm;            /**< 当前目标 PWM 输出值 */
+
+    uint32_t start_times;        /**< 当前实际 PWM 输出值 */
     uint32_t times;              /**< PWM 渐变计时值 */
+
+    uint16_t curveStartPwm;       /**< 本次 S 曲线的起始 PWM */
+    uint16_t curveTargetPwm;      /**< 本次 S 曲线的目标 PWM */
+    uint32_t curveElapsedMs;      /**< 本次 S 曲线已经运行的时间 */
+    uint32_t curveDurationMs;     /**< 本次 S 曲线的总运行时间 */
+    bool     curveActive;         /**< S 曲线调速过程有效标志 */
 } fan_ramp_t;
 
 

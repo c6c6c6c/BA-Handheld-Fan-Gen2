@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1040" viewBox="0 0 1000 1040" role="img" aria-labelledby="title desc">
+  <title id="title">欠压保护与低电量休眠流程</title>
+  <desc id="desc">展示电池欠压确认、负载关闭、SOC 强制校正、低电量休眠以及 STOP 唤醒恢复流程。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#475569"/></marker>
+    <style>
+      .bg{fill:#f8fafc}.node{fill:#fff;stroke:#2563eb;stroke-width:2}.decision{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2}.warning{fill:#fff7ed;stroke:#ea580c;stroke-width:2}.fault{fill:#fef2f2;stroke:#dc2626;stroke-width:2}.sleep{fill:#f5f3ff;stroke:#7c3aed;stroke-width:2}.wake{fill:#ecfdf5;stroke:#059669;stroke-width:2}.line{fill:none;stroke:#475569;stroke-width:2;marker-end:url(#arrow)}.title{font:700 25px 'Microsoft YaHei',sans-serif;fill:#0f172a}.text{font:16px 'Microsoft YaHei',sans-serif;fill:#0f172a;text-anchor:middle}.small{font:14px 'Microsoft YaHei',sans-serif;fill:#475569;text-anchor:middle}.tag{font:700 14px 'Microsoft YaHei',sans-serif;fill:#1d4ed8;text-anchor:middle}
+    </style>
+  </defs>
+  <rect class="bg" width="1000" height="1040" rx="20"/>
+  <text class="title" x="500" y="42" text-anchor="middle">欠压保护与低电量休眠流程</text>
+
+  <rect class="node" x="350" y="70" width="300" height="52" rx="12"/><text class="text" x="500" y="102">周期检测电池电压</text>
+  <path class="line" d="M500 122 V150"/>
+  <polygon class="decision" points="500,150 670,210 500,270 330,210"/><text class="text" x="500" y="216">电压不高于 3.025 V？</text>
+  <path class="line" d="M330 210 H160 V95 H350"/><text class="tag" x="265" y="196">否：清除计数</text>
+  <path class="line" d="M500 270 V300"/><text class="tag" x="522" y="288">是</text>
+  <rect class="warning" x="350" y="300" width="300" height="52" rx="12"/><text class="text" x="500" y="332">累计欠压触发计数</text>
+  <path class="line" d="M500 352 V380"/>
+  <polygon class="decision" points="500,380 650,435 500,490 350,435"/><text class="text" x="500" y="429"><tspan x="500">是否达到 100 次</tspan><tspan x="500" dy="21">任务调用？</tspan></text>
+  <path class="line" d="M350 435 H245 V95 H350"/><text class="tag" x="300" y="421">否</text>
+  <path class="line" d="M500 490 V520"/><text class="tag" x="522" y="508">是</text>
+  <rect class="fault" x="325" y="520" width="350" height="76" rx="12"/><text class="text" x="500" y="547"><tspan x="500">锁存 batteryLow，关闭风扇和雾化</tspan><tspan x="500" dy="22">强制 SOC 为 0.49% 并同步容量</tspan></text>
+  <path class="line" d="M500 596 V625"/>
+  <polygon class="decision" points="500,625 700,690 500,755 300,690"/><text class="text" x="500" y="684"><tspan x="500">SOC 小于 0.5%</tspan><tspan x="500" dy="22">且满足 USB 条件？</tspan></text>
+  <path class="line" d="M300 690 H140 V640 H325"/><text class="tag" x="225" y="676">否：清零 soc_count</text>
+  <path class="line" d="M500 755 V785"/><text class="tag" x="522" y="773">是</text>
+  <rect class="warning" x="350" y="785" width="300" height="52" rx="12"/><text class="text" x="500" y="817">累计 soc_count</text>
+  <path class="line" d="M500 837 V865"/>
+  <polygon class="decision" points="500,865 665,920 500,975 335,920"/><text class="text" x="500" y="914"><tspan x="500">是否超过 10000 次</tspan><tspan x="500" dy="21">任务调用？</tspan></text>
+  <path class="line" d="M335 920 H250 V690 H300"/><text class="tag" x="292" y="906">否</text>
+  <path class="line" d="M665 920 H790 V785"/><text class="tag" x="725" y="906">是</text>
+  <rect class="sleep" x="700" y="700" width="280" height="84" rx="12"/><text class="text" x="840" y="728"><tspan x="840">清屏并关闭相关外设</tspan><tspan x="840" dy="22">进入 STOP 模式</tspan></text>
+  <path class="line" d="M840 700 V625"/>
+  <rect class="wake" x="700" y="535" width="280" height="90" rx="12"/><text class="text" x="840" y="563"><tspan x="840">外部事件唤醒并恢复外设</tspan><tspan x="840" dy="22">设置 soc_sleep</tspan><tspan x="840" dy="22">执行唤醒 SOC 校正</tspan></text>
+</svg>
