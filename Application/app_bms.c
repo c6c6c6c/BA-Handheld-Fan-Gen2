@@ -14,8 +14,8 @@
 /* Includes ----------------------------------------------------------------------------------------------------------*/
 
 #include "app_bms.h"
-#include "app_system.h"
 #include "bms.h"
+#include "app_system.h"
 #include "param.h"
 #include "fan_protocol.h"
 #include <float.h>
@@ -41,9 +41,9 @@ bms_battery_t bms_battery = {0};
 const battery_config_t battery_config =
 {
     .design_capacity_mah  = 5000.0f,  /**< 电池设计容量，单位 mAh */
-    .full_voltage_v       = 4.20f,    /**< 电池满充电压，单位 V */
+    .full_voltage_v       = 4.15f,    /**< 电池满充电压，单位 V */
     .cutoff_voltage_v     = 3.00f,    /**< 电池放电截止电压，单位 V */
-    .rest_current_ma      = 50.0f,    /**< 静置电流判断阈值，单位 mA */
+    .rest_current_ma      = 80.0f,    /**< 静置电流判断阈值，单位 mA */
     .rest_dvdt_v_per_s    = 0.02f,    /**< 静置电压变化率阈值，单位 V/s */
     .rest_time_ms         = 30000U,   /**< OCV 修正要求的连续静置时间，单位 ms */
     .charge_efficiency    = 1.300f,   /**< 充电库仑积分修正系数 */
@@ -385,8 +385,6 @@ double battery_current(const double adcValue[BMS_ADC_NUM])
 *******************************************************************************/
 void app_bms_1ms_task(void)
 {
-    double adcValue[BMS_ADC_NUM] = {0.0};
-
     /* 推进 IP5326 KEY 非阻塞控制状态机。 */
     bms_key_1ms_task();
 
@@ -394,22 +392,24 @@ void app_bms_1ms_task(void)
     bms_status_check(bms_battery.state);
 
     /* ADC 累计采样完成后执行 BMS 数据处理。 */
-    if (sample_accum_get(adcValue))
+    if (sample_accum_get(bms_battery.adcValue))
     {
         /* 根据 ADC 数据换算电池电压。 */
-        bms_battery.voltage_v  = bms_battery_voltage(adcValue[BMS_ADC_VOLTAGE]);
+        bms_battery.voltage_v  = bms_battery_voltage(bms_battery.adcValue[BMS_ADC_VOLTAGE]);
 
         /* 根据 ADC 及当前负载模型估算电池充放电电流。 */
-        bms_battery.current_ma = battery_current(adcValue);
+        bms_battery.current_ma = battery_current(bms_battery.adcValue);
 
         /* 根据 ADC 数据换算 USB 输入电压。 */
-        bms_battery.usb_in_v   = bms_usb_in_voltage(adcValue[BMS_ADC_USB_VOLTAGE]);
+        bms_battery.usb_in_v   = bms_usb_in_voltage(bms_battery.adcValue[BMS_ADC_USB_VOLTAGE]);
 
         /* 更新电池充放电运行状态。 */
         app_bms_state_update();
 
         /* 执行 SOC 初始化、库仑积分及 SOH 更新。 */
-        app_bms_soc_update(adcValue[BMS_ADC_CURRENT]);
+        app_bms_soc_update(bms_battery.adcValue[BMS_ADC_CURRENT]);
+		
+		
     }
 
     /* 根据设备电源状态管理 IP5326 KEY 请求。 */

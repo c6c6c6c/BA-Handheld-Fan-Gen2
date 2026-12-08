@@ -18,6 +18,7 @@
 
 #include "app_sampling.h"
 #include "app_protect.h"
+#include "app_display.h"
 #include "app_system.h"
 #include "app_logic.h"
 #include "app_bms.h"
@@ -131,10 +132,17 @@ void btn_fan_event(button_event_t event, uint16_t triggerInterval)
 
             /* 短按释放时更新内部计数。 */
             Cnt = triggerInterval;
+			if(System.logic.fan_mode == FAN_MODE_0)
+			{
+				System.logic.fan_mode = FAN_MODE_1;
+			}
+			else
+			{
+				/* 风扇档位递增并循环切换。 */
+				System.logic.fan_mode--;
+			}
 
-            /* 风扇档位递增并循环切换。 */
-            System.logic.fan_mode++;
-            System.logic.fan_mode %= FAN_MODE_TYPE_NUM;
+            //System.logic.fan_mode %= FAN_MODE_TYPE_NUM;
 
             /* 请求更新显示状态。 */
             System.logic.display_flg = true;
@@ -287,17 +295,80 @@ void btn_power_event(void)
 *******************************************************************************/
 void usb_in_event(void)
 {
-    static bool last_usb = false;
+    static bool last_usb    = false;
+    static bool display_flg = false;
+    static timer_base_t _timer = {0};
     /* 同步 USB 输入检测状态。 */
     System.logic.usb_present = BMS_IO_USB_IS_PRESENT();
 
     if(last_usb != System.logic.usb_present)
     {
-        System.logic.display_flg = true;
-        last_usb = System.logic.usb_present;
+        
+        display_flg = true;
+        last_usb    = System.logic.usb_present;
     }
+
+    if(display_flg)
+    {
+        if(timer_base_Count(&_timer) > 20)
+        {
+            System.logic.display_flg = true;
+            display_flg = false;
+        }
+    }
+    else
+    {
+        timer_base_Rst(&_timer);
+    }
+
 }
 
+/*******************************************************************************
+//  Function   : app_dev_limit
+//  Description: 根据电池 SOC 限制风扇档位及雾化功能
+//  Param      : None
+//  Return     : None
+//  Others     : SOC 低于 10.5% 时关闭风扇及雾化；
+//               SOC 处于 10.5%～30.5% 时关闭雾化；
+//               同时将风扇 4/5 档限制为 3 档；
+//               SOC 不低于 30.5% 时不执行额外档位限制；
+//               本函数仅修改应用层目标运行模式
+//  Author     : 陈亮 2026-06-06
+*******************************************************************************/
+void app_dev_static_curr_adjust(void)
+{
+	static timer_base_t _timer = {0};
+	static double last_current_ma; 
+	
+	double diff_current_ma = last_current_ma - bms_battery.current_ma;
+	
+	diff_current_ma = diff_current_ma < 0.0 ? -diff_current_ma : diff_current_ma;
+	
+	if((System.logic.mist_mode   == MIST_MODE_CLOSE)
+	&& (System.logic.fan_mode    == FAN_MODE_0)
+	&& (System.logic.usb_present == false || (System.logic.usb_present && System.io_real.bit.vin_ctrl))
+	&& !(bms_battery.current_ma > -100 && bms_battery.current_ma < 0)
+	&& (diff_current_ma < 50))
+	{
+        /* 检查突降事件对应的计时状态。 */
+        if (timer_base_Count(&_timer) > 2000U)
+        {
+			/* 根据当前 ADC、电池电压及补偿参数校准电流采样。 */
+			if(aip650e.ctrl.bit.brightness == BRIGHTNESS_7_LEVEL)
+			{
+				bms_battery_current_calibrate(bms_battery.adcValue[BMS_ADC_CURRENT],bms_battery.voltage_v,-63);
+			}
+			else
+			{
+				bms_battery_current_calibrate(bms_battery.adcValue[BMS_ADC_CURRENT],bms_battery.voltage_v,-14);
+			}
+        }
+	}
+	else
+	{
+		timer_base_Rst(&_timer);
+    }
+}
 
 /*******************************************************************************
 //  Function   : app_dev_limit
@@ -313,12 +384,10 @@ void usb_in_event(void)
 *******************************************************************************/
 void app_dev_limit(void)
 {
-	const float    limit_V[FAN_MODE_TYPE_NUM] = {0.0 , 3.10 , 3.092 , 3.084 , 3.076 , 3.068};
-	//const uint32_t limit_I[FAN_MODE_TYPE_NUM] = {0.0 , 2400 , 2000 , 1900 , 1600 , 1500};
 	static timer_base_t _timer = {0};
 	
-    /* 电池 SOC 低于 10.5% 时关闭风扇及雾化。 */
-    if (bms_battery.soc_info.soc < 0.5)
+    /* 电池 SOC 低于 0.5% 时关闭风扇及雾化。 */
+    if (bms_battery.soc_info.soc < 0.5 || System.logic.limit_update)
     {
         System.logic.mist_mode = MIST_MODE_CLOSE;
         System.logic.fan_mode  = FAN_MODE_0;
@@ -326,28 +395,17 @@ void app_dev_limit(void)
 	
 	if(!timer_base_Timing(&_timer,SAMPLE_ACCUM_COUNT))return;
 	
-	
-	if(System.logic.power == false || System.logic.fan_mode == FAN_MODE_0)
+	if(System.logic.power == false || bms_battery.current_ma > 50)
 	{
-		System.logic.limit_level = FAN_MODE_5;
+		System.logic.limit_update = false;
 	}
 	
-	if(bms_battery.voltage_v < limit_V[System.logic.limit_level])
+	if(bms_battery.voltage_v < 3.040)
 	{
-		if(System.logic.limit_level < FAN_MODE_1)
-		{
-			System.logic.limit_level ++;
-			System.logic.limit_update = true;
-		}
-		
+		System.logic.limit_update = true;
 	}
 	
-	if(System.logic.fan_mode < System.logic.limit_level && System.logic.fan_mode != FAN_MODE_0)
-	{
-		System.logic.fan_mode = System.logic.limit_level;
-	}
 }
-
 
 /*******************************************************************************
 //  Function   : app_logic_fault
@@ -536,6 +594,8 @@ void app_logic_1ms_task(void)
 
     /* 根据锁存保护故障执行负载联锁控制。 */
     app_logic_fault();
+	
+	app_dev_static_curr_adjust();
 
     /*
      * 系统启动初始化完成后，

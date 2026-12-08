@@ -86,9 +86,7 @@ static void sleep_power_handle(void)
 *******************************************************************************/
 static void sleep_soc_handle(void)
 {
-	bool state = bms_battery.soc_info.soc < 0.5 &&
-		    ((System.logic.usb_present == 1U && System.io_real.bit.vin_ctrl == true)
-		   || System.logic.usb_present == 0U);
+	bool state = bms_battery.soc_info.soc < 0.5 && System.logic.usb_present == 0U;
 
 	if(state)
 	{
@@ -380,7 +378,8 @@ void sleep_1ms_task(void)
 		bsp_tim16_Init();
 		fan_protocol_Init();
 		
-		System.soc_sleep = true;
+		System.soc_sleep     = true;
+        bms_battery.soc_Init = false;
 	}
 }
 

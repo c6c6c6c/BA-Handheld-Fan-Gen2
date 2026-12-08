@@ -95,20 +95,6 @@
 /* Typedef -----------------------------------------------------------------------------------------------------------*/
 
 /**
- * @brief BMS ADC 通道索引
- */
-typedef enum
-{
-    BMS_ADC_CURRENT = 0,          /**< 电池电流 PGA2 ADC */
-    BMS_ADC_VOLTAGE,              /**< VREFINT ADC，用于反算电池电压 */
-    BMS_ADC_USB_VOLTAGE,          /**< USB 输入电压 ADC */
-	BMS_ADC_FAN,                  /**< 风机电流 ADC */
-	BMS_ADC_MIST,                 /**< 雾化片电流 ADC */
-    BMS_ADC_NUM                   /**< BMS ADC 通道总数 */
-} bms_adc_t;
-
-
-/**
  * @brief 单组 ADC 累计采样缓冲区
  */
 typedef struct

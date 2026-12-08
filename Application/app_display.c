@@ -218,9 +218,9 @@ static void app_display_showNum(uint8_t num, bool IsDisplay)
         display.bit.showNum[0] = (num >= 100U);
 
         /* 十位小于 10 时关闭显示。 */
-        //display.bit.showNum[1] = num >= 10U ? (num / 10U) % 10U : APP_DISPLAY_NUM_BLANK;
+        display.bit.showNum[1] = num >= 10U ? (num / 10U) % 10U : APP_DISPLAY_NUM_BLANK;
 		
-		display.bit.showNum[1] = (num / 10U) % 10U;
+		//display.bit.showNum[1] = (num / 10U) % 10U;
 
         /* 设置个位数字。 */
         display.bit.showNum[2] = num % 10U;
@@ -284,7 +284,7 @@ static bool power_off_charging_detection()
 *******************************************************************************/
 static bool power_off_low_battery_detection()
 {
-    if(System.logic.power == 1 && bms_battery.soc_info.soc < 0.5)
+    if(System.logic.power == 1 && (bms_battery.soc_info.soc < 0.5 || System.logic.limit_update))
     {
         return true;
     }
