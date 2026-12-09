@@ -60,7 +60,7 @@
  *        当 USB 输入电压高于配置阈值时，可触发过压保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_USB_HIGH_V               5.9f
+#define PROTECT_USB_HIGH_V               7.9f
 
 /**
  * @brief 主控板 NTC 过温保护阈值

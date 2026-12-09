@@ -335,23 +335,29 @@ void usb_in_event(void)
 //               本函数仅修改应用层目标运行模式
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
+
 void app_dev_static_curr_adjust(void)
 {
 	static timer_base_t _timer = {0};
+	static uint32_t Cnt = 0;
 	static double last_current_ma; 
+	double diff_current_ma;
 	
-	double diff_current_ma = last_current_ma - bms_battery.current_ma;
+	if(!timer_base_Timing(&_timer,SAMPLE_ACCUM_COUNT))return;
 	
+	diff_current_ma = last_current_ma - bms_battery.current_ma;
+	last_current_ma = bms_battery.current_ma;
 	diff_current_ma = diff_current_ma < 0.0 ? -diff_current_ma : diff_current_ma;
 	
 	if((System.logic.mist_mode   == MIST_MODE_CLOSE)
 	&& (System.logic.fan_mode    == FAN_MODE_0)
 	&& (System.logic.usb_present == false || (System.logic.usb_present && System.io_real.bit.vin_ctrl))
-	&& !(bms_battery.current_ma > -100 && bms_battery.current_ma < 0)
+	&& (bms_battery.current_ma < -100)
 	&& (diff_current_ma < 50))
 	{
+		Cnt++;
         /* 检查突降事件对应的计时状态。 */
-        if (timer_base_Count(&_timer) > 2000U)
+        if (Cnt >= 10)
         {
 			/* 根据当前 ADC、电池电压及补偿参数校准电流采样。 */
 			if(aip650e.ctrl.bit.brightness == BRIGHTNESS_7_LEVEL)
@@ -366,7 +372,7 @@ void app_dev_static_curr_adjust(void)
 	}
 	else
 	{
-		timer_base_Rst(&_timer);
+		Cnt = 0;
     }
 }
 
@@ -436,7 +442,7 @@ void app_logic_fault(void)
     }
 	
     /* 欠压锁存期间仅强制设置一次；初始化未完成时持续重试。 */
-    if (System.fault_hold.bit.batteryLow)
+    if (System.fault_hold.bit.batteryLow && bms_battery.soc_info.soc > 0.49f)
     {
         if (!soc_forced)
         {

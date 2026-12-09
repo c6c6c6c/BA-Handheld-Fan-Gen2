@@ -237,9 +237,6 @@ void system_run(void)
 {
     static timer_base_t _timer_logic = {0};
 
-	#if SYSTEM_WDG_EN
-		bsp_wdg_Refresh();
-	#endif
     /* 处理 ADC 采样缓存及滤波结果。 */
     app_sampling_task();
 
@@ -249,6 +246,9 @@ void system_run(void)
     /* 按 1ms 周期调度系统任务。 */
     if (timer_base_Timing(&_timer_logic, 1U))
     {
+	#if SYSTEM_WDG_EN
+		bsp_wdg_Refresh();
+	#endif
 
         /* 更新风机 PWM、档位及转速反馈。 */
         fan_1ms_task();

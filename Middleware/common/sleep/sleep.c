@@ -318,9 +318,9 @@ void enter_stop_mode(void)
     /* 8. 恢复调试配置和原 SysTick 控制位；休眠时间未补计入软件节拍。 */
     DBGMCU->CR = debug_ctrl;
     SysTick->VAL = 0U;
-    SysTick->CTRL = systick_ctrl & (SysTick_CTRL_ENABLE_Msk |
-                                  SysTick_CTRL_TICKINT_Msk |
-                                  SysTick_CTRL_CLKSOURCE_Msk);
+    SysTick->CTRL = systick_ctrl & (SysTick_CTRL_ENABLE_Msk  |
+                                    SysTick_CTRL_TICKINT_Msk |
+                                    SysTick_CTRL_CLKSOURCE_Msk);
     __DSB();
     __ISB();
     __set_PRIMASK(primask);
@@ -342,6 +342,13 @@ void sleep_1ms_task(void)
     if (sleep_ctrl.count     > SYSTEM_SLEEP_DELAY_TIME
 	||  sleep_ctrl.soc_count > SYSTEM_SLEEP_SOC_DELAY_TIME)
     {
+		if(sleep_ctrl.soc_count > SYSTEM_SLEEP_SOC_DELAY_TIME)
+		{
+			/* 保存 BMS 数据，供系统复位后恢复使用。 */
+			app_bms_Save();
+		}
+		
+		
 		sleep_ctrl.count     = 0U;
 		sleep_ctrl.soc_count = 0U;
 

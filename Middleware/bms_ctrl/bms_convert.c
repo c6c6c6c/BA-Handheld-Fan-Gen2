@@ -111,7 +111,6 @@ void sample_accum_push(uint16_t *adcValue)
 //  Others     : 读取完成后释放当前缓冲区，并切换到下一读缓冲区
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
-uint16_t curr_adc;
 bool sample_accum_get(double *adcValue)
 {
     sample_accum_buf_t *buf;
@@ -146,7 +145,6 @@ bool sample_accum_get(double *adcValue)
         buf->sum[i] = 0U;
     }
 
-	curr_adc = adcValue[BMS_ADC_CURRENT];
     buf->count    = 0U;
     buf->complete = false;
 

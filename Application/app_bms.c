@@ -231,7 +231,7 @@ void app_bms_soc_update(uint16_t curr_adc)
             ||  (Cnt > 3  && System.soc_sleep == true))
             {
                 /* 根据当前电池电压查询 OCV-SOC 映射表。 */
-                float real_soc = bms_soc_from_ocv(bms_battery.voltage_v);;
+                float real_soc = bms_soc_from_ocv(bms_battery.voltage_v);
 
                 if (System.soc_sleep == false)
                 {
@@ -408,7 +408,6 @@ void app_bms_1ms_task(void)
 
         /* 执行 SOC 初始化、库仑积分及 SOH 更新。 */
         app_bms_soc_update(bms_battery.adcValue[BMS_ADC_CURRENT]);
-		
 		
     }
 
