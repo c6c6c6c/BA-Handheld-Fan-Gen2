@@ -257,7 +257,7 @@ bool bms_battery_current_calibrate(uint32_t pgaAdc, double vbat, double current_
 //  Others     : 根据 ADC 参考电压及外部分压比例恢复实际 VBUS 电压
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
-double bms_usb_in_voltage(uint32_t usbAdc)
+double bms_usb_in_voltage(uint32_t usbAdc , double vbat)
 {
     /* ADC 尚未有效或输出达到满量程时不进行换算。 */
     if ((usbAdc == 0U) || (usbAdc >= BMS_BATTERY_ADC_FULL_SCALE))
@@ -266,7 +266,7 @@ double bms_usb_in_voltage(uint32_t usbAdc)
     }
 
     /* 固定参数已合并到换算系数中，运行时仅需一次乘法。 */
-    return (double)usbAdc * BMS_USB_ADC_TO_VBUS_V;
+    return (double)usbAdc * BMS_USB_ADC_TO_VBUS_V * vbat;
 }
 
 /*******************************************************************************

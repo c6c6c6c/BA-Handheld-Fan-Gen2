@@ -87,9 +87,7 @@
 #define BMS_USB_ADC_DIV_RATIO                    ((BMS_USB_R_UP + BMS_USB_R_DOWN) / BMS_USB_R_DOWN)
 
 /** USB ADC 码值到 VBUS 电压的换算系数，单位 V/ADC码值 */
-#define BMS_USB_ADC_TO_VBUS_V                    \
-                                                 ((BMS_ADC_REF_VOLTAGE * BMS_USB_ADC_DIV_RATIO) / \
-                                                 (double)BMS_BATTERY_ADC_FULL_SCALE) * 1.106936
+#define BMS_USB_ADC_TO_VBUS_V                    ((BMS_USB_ADC_DIV_RATIO) / (double)BMS_BATTERY_ADC_FULL_SCALE)
 
 
 /* Typedef -----------------------------------------------------------------------------------------------------------*/
@@ -200,7 +198,7 @@ bool bms_battery_current_calibrate(uint32_t pgaAdc, double vbat, double current_
 //  Others     : 根据 ADC 参考电压及外部分压比例恢复实际 VBUS 电压
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
-double bms_usb_in_voltage(uint32_t usbAdc);
+double bms_usb_in_voltage(uint32_t usbAdc , double vbat);
 
 /*******************************************************************************
 //  Function   : bms_fan_battery_current

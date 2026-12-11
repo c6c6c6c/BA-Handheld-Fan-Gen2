@@ -806,7 +806,8 @@ bool bms_soc_update(bms_battery_t *battery, uint32_t elapsed_ms)
      * 且电池端电压达到配置的满充电压。
      */
     if ((battery->state == BAT_STATE_FULL)
-    &&  (battery->voltage_v >= config->full_voltage_v))
+    &&  (battery->voltage_v >= config->full_voltage_v)
+	&&  (soc_info->soc > 95.0))
     {
         /* 将主 SOC 和内部剩余容量同步为满充状态。 */
         soc_info->soc = BMS_SOC_PERCENT_FULL;

@@ -32,10 +32,9 @@
 //               电池电压小于或等于保护阈值时返回 true
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
-static bool protect_batteryLow_check(float voltage_v)
+static bool protect_batteryLow_check()
 {
-    return (PROTECT_BATTERY_LOW_V > 0.0f) &&
-           (voltage_v <= PROTECT_BATTERY_LOW_V);
+    return (PROTECT_BATTERY_LOW_V > 0.0f) && (bms_battery.voltage_v <= PROTECT_BATTERY_LOW_V);
 }
 
 
@@ -49,15 +48,18 @@ static bool protect_batteryLow_check(float voltage_v)
 //               电池电压大于或等于保护阈值时返回 true
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
-static bool protect_batteryHigh_check(float voltage_v)
+static bool protect_batteryHigh_check()
 {
 	if(PROTECT_BATTERY_HIGH_V == 0.0f)return false;
 	
-	if(System.fault_real.bit.batteryHigh == false && voltage_v >= PROTECT_BATTERY_HIGH_V)
+	if(System.fault_real.bit.batteryHigh == false 
+    && bms_battery.voltage_v  >= PROTECT_BATTERY_HIGH_V 
+    && System.logic.usb_present)
 	{
 		return true;
 	}
-	else if(System.fault_real.bit.batteryHigh == true && voltage_v <= PROTECT_BATTERY_HIGH_RELIEVE_V)
+	else if((System.fault_real.bit.batteryHigh == true && bms_battery.voltage_v <= PROTECT_BATTERY_HIGH_RELIEVE_V)
+          || (System.logic.usb_present == false))
 	{
 		return false;
 	}
@@ -78,10 +80,11 @@ static bool protect_batteryHigh_check(float voltage_v)
 //               usb_v 的实际单位应与保护阈值保持一致
 //  Author     : Chen Liang 2026-10-16
 *******************************************************************************/
-static bool protect_usbLow_check(uint16_t usb_v)
+static bool protect_usbLow_check()
 {
-    return (PROTECT_USB_LOW_V > 0U) &&
-           (usb_v >= PROTECT_USB_LOW_V);
+    return (PROTECT_USB_LOW_V > 0U) 
+        && (bms_battery.usb_in_v >= PROTECT_USB_LOW_V)
+        && (System.logic.usb_present);
 }
 
 
@@ -96,10 +99,11 @@ static bool protect_usbLow_check(uint16_t usb_v)
 //               usb_v 的实际单位应与保护阈值保持一致
 //  Author     : Chen Liang 2026-10-16
 *******************************************************************************/
-static bool protect_usbHigh_check(uint16_t usb_v)
+static bool protect_usbHigh_check()
 {
-    return (PROTECT_USB_HIGH_V > 0U) &&
-           (usb_v >= PROTECT_USB_HIGH_V);
+    return (PROTECT_USB_HIGH_V > 0U) 
+        && (bms_battery.usb_in_v >= PROTECT_USB_HIGH_V)
+        && (System.logic.usb_present);
 }
 
 
@@ -114,10 +118,20 @@ static bool protect_usbHigh_check(uint16_t usb_v)
 //               例如 600 表示 60.0°C
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
-static bool protect_tempHigh_check(int16_t temperature_deci_c)
+static bool protect_tempHigh_check()
 {
-    return (PROTECT_TEMP_HIGH_DECI_C > 0) &&
-           (temperature_deci_c >= PROTECT_TEMP_HIGH_DECI_C);
+	if(PROTECT_TEMP_HIGH_DECI_C <= 0) return false;
+		
+	if(System.fault_real.bit.tempHigh  == false && System.ntc_temp  >= PROTECT_TEMP_HIGH_DECI_C)
+	{
+		return true;
+	}
+	else if((System.fault_real.bit.tempHigh == true && System.ntc_temp <= PROTECT_TEMP_HIGH_DECI_RELIEVE_C))
+	{
+		return false;
+	}
+	
+	return System.fault_real.bit.tempHigh;
 }
 
 
@@ -132,13 +146,12 @@ static bool protect_tempHigh_check(int16_t temperature_deci_c)
 //               电流绝对值大于或等于保护阈值时返回 true
 //  Author     : Chen Liang 2026-10-15
 *******************************************************************************/
-static bool protect_currentHigh_check(float current_ma)
+static bool protect_currentHigh_check()
 {
     /* 充电为负、放电为正，过流保护只关注电流绝对值。 */
-    float current_abs_ma = (current_ma < 0.0f) ? -current_ma : current_ma;
+    float current_abs_ma = (bms_battery.current_ma < 0.0f) ? -bms_battery.current_ma : bms_battery.current_ma;
 
-    return (PROTECT_CURRENT_HIGH_MA > 0.0f) &&
-           (current_abs_ma >= PROTECT_CURRENT_HIGH_MA);
+    return (PROTECT_CURRENT_HIGH_MA > 0.0f) && (current_abs_ma >= PROTECT_CURRENT_HIGH_MA);
 }
 
 
@@ -320,8 +333,8 @@ static void app_protect_check(void)
      * 根据当前电池电压，分别判断欠压和过压状态。
      * 保护阈值未启用时，对应检测结果为 false。
      */
-    real->bit.batteryLow  = protect_batteryLow_check(bms_battery.voltage_v);
-    real->bit.batteryHigh = protect_batteryHigh_check(bms_battery.voltage_v);
+    real->bit.batteryLow  = protect_batteryLow_check();
+    real->bit.batteryHigh = protect_batteryHigh_check();
 
     /*
      * USB 输入电压保护检测：
@@ -333,17 +346,8 @@ static void app_protect_check(void)
      *     清除 USB 相关实时故障，
      *     避免无 USB 输入时误判电压异常。
      */
-    if (usb_present)
-    {
-        real->bit.usbLow  = protect_usbLow_check(bms_battery.usb_in_v);
-        real->bit.usbHigh = protect_usbHigh_check(bms_battery.usb_in_v);
-    }
-    else
-    {
-        /* USB 未接入，清除对应实时故障。 */
-        real->bit.usbLow  = 0;
-        real->bit.usbHigh = 0;
-    }
+    real->bit.usbLow  = protect_usbLow_check();
+    real->bit.usbHigh = protect_usbHigh_check();
 
     /*
      * 主控板温度保护：
@@ -351,7 +355,7 @@ static void app_protect_check(void)
      * 根据 System.ntc_temp 判断是否过温。
      * 温度单位应与 PROTECT_TEMP_HIGH_DECI_C 保持一致。
      */
-    real->bit.tempHigh = protect_tempHigh_check(System.ntc_temp);
+    real->bit.tempHigh = protect_tempHigh_check();
 
     /*
      * 电池过流保护：
@@ -359,7 +363,7 @@ static void app_protect_check(void)
      * 使用电池实时电流的绝对值进行比较。
      * 充电和放电电流均参与保护检测。
      */
-    real->bit.currentHigh = protect_currentHigh_check(bms_battery.current_ma);
+    real->bit.currentHigh = protect_currentHigh_check();
 
     /*
      * 更新保持故障状态：

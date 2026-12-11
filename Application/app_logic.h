@@ -73,13 +73,12 @@ typedef struct
 
     /* Control flags --------------------------------------------------------------------------------------------------*/
 
-    bool             display_flg;    /**< 显示刷新触发标志，用于恢复显示亮度等操作 */
-    bool             save_flg;       /**< 系统参数恢复完成标志，允许执行正常逻辑及持久化保存 */
-    bool             load_close_flg; /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
-	bool             limit_update;   /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
+    bool             display_flg;        /**< 显示刷新触发标志，用于恢复显示亮度等操作 */
+    bool             display_soc_flg;    /**< 显示soc标志，用于显示soc */
+    bool             save_flg;           /**< 系统参数恢复完成标志，允许执行正常逻辑及持久化保存 */
+    bool             load_close_flg;     /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
+	bool             limit_update;       /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
 	
-	fan_mode_enum_t  limit_level;
-
 } app_logic_t;
 
 

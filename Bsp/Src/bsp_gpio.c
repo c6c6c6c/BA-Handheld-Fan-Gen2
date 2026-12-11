@@ -212,8 +212,8 @@ void gpio_sleep_open(void)
 	 * MIST_SW： 切换为下拉输入模式，降低休眠期间的引脚悬空风险。
 	 * POWER_SW：切换为无上下拉输入模式。 保留电源按键外部电平检测能力，可配合 EXTI 配置实现低功耗唤醒。
      */
-    SET_GPIO_INPUT_MODE(FAN_SW_PORT, FAN_SW_PIN, LL_GPIO_PULL_DOWN);
-    SET_GPIO_INPUT_MODE(MIST_SW_PORT, MIST_SW_PIN, LL_GPIO_PULL_DOWN);
+    SET_GPIO_INPUT_MODE(FAN_SW_PORT, FAN_SW_PIN, LL_GPIO_PULL_UP);
+    SET_GPIO_INPUT_MODE(MIST_SW_PORT, MIST_SW_PIN, LL_GPIO_PULL_UP);
 
 #ifdef POWER_CTRL_GPIO
     /*

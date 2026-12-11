@@ -335,7 +335,6 @@ void usb_in_event(void)
 //               本函数仅修改应用层目标运行模式
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
-
 void app_dev_static_curr_adjust(void)
 {
 	static timer_base_t _timer = {0};
@@ -401,12 +400,12 @@ void app_dev_limit(void)
 	
 	if(!timer_base_Timing(&_timer,SAMPLE_ACCUM_COUNT))return;
 	
-	if(System.logic.power == false || bms_battery.current_ma > 50)
+	if((System.logic.power == false || bms_battery.current_ma > 50) && bms_battery.soc_Init)
 	{
 		System.logic.limit_update = false;
 	}
 	
-	if(bms_battery.voltage_v < 3.040)
+	if(bms_battery.voltage_v < 3.10)
 	{
 		System.logic.limit_update = true;
 	}
@@ -427,7 +426,8 @@ void app_dev_limit(void)
 void app_logic_fault(void)
 {
     static bool soc_forced = false;
-
+	static bool last_hold_batteryLow,last_real_batteryLow;
+	static uint32_t batteryLow_Cnt;
     /*
      * 当电池低压、负载过流或温度过高保护锁存时，
      * 禁止风扇及雾化负载继续运行。
@@ -441,8 +441,33 @@ void app_logic_fault(void)
         System.logic.mist_mode = MIST_MODE_CLOSE;
     }
 	
-    /* 欠压锁存期间仅强制设置一次；初始化未完成时持续重试。 */
-    if (System.fault_hold.bit.batteryLow && bms_battery.soc_info.soc > 0.49f)
+
+	
+	if(!System.fault_hold.bit.batteryLow)	
+	{
+		if(last_hold_batteryLow 
+		&& batteryLow_Cnt > 2000
+		&& bms_battery.soc_info.static_soc > 10.0)
+		{
+			bms_battery.soc_Init      = false;
+			System.logic.limit_update = false;
+		}
+		
+	}
+	
+	if(System.fault_real.bit.batteryLow && !last_real_batteryLow)
+	{
+		batteryLow_Cnt = 0;
+	}
+	else if(System.fault_real.bit.batteryLow)
+	{
+		batteryLow_Cnt++;
+	}
+	
+	 /* 欠压锁存期间仅强制设置一次；初始化未完成时持续重试。 */
+    if (System.fault_hold.bit.batteryLow 
+	 && bms_battery.soc_info.soc > 0.49f
+	 && batteryLow_Cnt < 2000)
     {
         if (!soc_forced)
         {
@@ -454,6 +479,10 @@ void app_logic_fault(void)
         /* 故障解除后允许下一次欠压重新校正 SOC。 */
         soc_forced = false;
     }
+	
+	
+	last_hold_batteryLow = System.fault_hold.bit.batteryLow;
+	last_real_batteryLow = System.fault_real.bit.batteryLow;
 }
 
 
@@ -509,7 +538,8 @@ void app_dev_logic(void)
             System.logic.mistTimes = 0U;
 
             /* 请求更新显示状态。 */
-            System.logic.display_flg = true;
+            System.logic.display_flg     = true;
+            System.logic.display_soc_flg = true;
         }
 
         /* 风扇目标档位不为关闭时，累计风扇运行时间。 */
@@ -533,6 +563,7 @@ void app_dev_logic(void)
             }
         }
     }
+
 
     /*
      * 同步实际负载运行模式。

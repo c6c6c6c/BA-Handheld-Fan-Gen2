@@ -219,7 +219,7 @@ void app_bms_soc_update(uint16_t curr_adc)
          * 认为本次采样满足连续稳定条件。
          */
         if ((bms_soc_abs(lastVol  - bms_battery.voltage_v)  < 0.02)
-        &&  (bms_soc_abs(lastCurr - bms_battery.current_ma) < 30.0))
+        &&  (bms_soc_abs(lastCurr - bms_battery.current_ma) < 50.0))
         {
             Cnt++;
 
@@ -401,7 +401,7 @@ void app_bms_1ms_task(void)
         bms_battery.current_ma = battery_current(bms_battery.adcValue);
 
         /* 根据 ADC 数据换算 USB 输入电压。 */
-        bms_battery.usb_in_v   = bms_usb_in_voltage(bms_battery.adcValue[BMS_ADC_USB_VOLTAGE]);
+        bms_battery.usb_in_v   = bms_usb_in_voltage(bms_battery.adcValue[BMS_ADC_USB_VOLTAGE],bms_battery.voltage_v);
 
         /* 更新电池充放电运行状态。 */
         app_bms_state_update();

@@ -52,7 +52,7 @@
  *        当 USB 输入电压低于配置阈值时，可触发欠压保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_USB_LOW_V                0.0f
+#define PROTECT_USB_LOW_V                        0.0f
 
 /**
  * @brief USB 输入过压保护阈值
@@ -60,7 +60,7 @@
  *        当 USB 输入电压高于配置阈值时，可触发过压保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_USB_HIGH_V               7.9f
+#define PROTECT_USB_HIGH_V                       6.0f
 
 /**
  * @brief 主控板 NTC 过温保护阈值
@@ -68,7 +68,8 @@
  *        例如 650 表示 65.0°C。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_TEMP_HIGH_DECI_C         590
+#define PROTECT_TEMP_HIGH_DECI_C                 600
+#define PROTECT_TEMP_HIGH_DECI_RELIEVE_C         550
 
 /**
  * @brief 电池过流保护阈值
