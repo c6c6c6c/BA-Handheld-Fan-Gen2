@@ -151,7 +151,7 @@ static void sleep_non_loader_handle(void)
 {
     /* 判断系统是否处于关机且无负载状态。 */
     bool state =
-        (System.logic.power == 1U)                              && 0 &&
+        (System.logic.power == 1U)                              &&
         (bms_battery.soc_info.soc >= 0.5)                       &&
         (System.logic.fan_mode    == FAN_MODE_0)                &&
         (System.logic.mist_mode   == MIST_MODE_CLOSE)           &&
@@ -734,8 +734,6 @@ void sleep_1ms_task(void)
 
 		/* 恢复通信协议模块。 */
 		fan_protocol_Init();
-
-
 
 		/*
 		* 标记 SOC 需要执行睡眠恢复相关处理，
