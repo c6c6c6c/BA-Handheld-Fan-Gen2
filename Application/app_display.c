@@ -64,7 +64,7 @@ aip650e_t aip650e =
         .bit =
         {
             .segment        = AIP650_7_SEGMENT,    /**< 七段显示模式 */
-            .brightness     = BRIGHTNESS_7_LEVEL,  /**< 默认亮度等级 */
+            .brightness     = BRIGHTNESS_4_LEVEL,  /**< 默认亮度等级 */
             .sleeping       = false,               /**< 禁止芯片睡眠 */
             .displayEnabled = true                 /**< 使能显示输出 */
         }
@@ -400,7 +400,7 @@ static void app_display_logic(void)
         aip650e.ctrl.bit.brightness = BRIGHTNESS_7_LEVEL;
     }
     /* 无操作超过 10s 后降低显示亮度。 */
-    else if (timer_base_Count(&_timer) > 10000U)
+    else if (timer_base_Count(&_timer) > 11000U)
     {
         aip650e.ctrl.bit.brightness = BRIGHTNESS_1_LEVEL;
     }

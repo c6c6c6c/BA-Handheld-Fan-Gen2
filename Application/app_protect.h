@@ -43,7 +43,7 @@
  *        当电池电压高于配置阈值时，可触发过压保护。
  *        设置为 0 表示不启用该保护。
  */
-#define PROTECT_BATTERY_HIGH_V                   4.25f
+#define PROTECT_BATTERY_HIGH_V                   4.26f
 #define PROTECT_BATTERY_HIGH_RELIEVE_V           4.15f
 
 /**

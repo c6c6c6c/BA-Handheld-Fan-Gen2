@@ -520,6 +520,11 @@ static double bms_soc_charge_efficiency(
 {
     /* 获取配置中的基础充电修正倍率。 */
     double charge_efficiency = (double)config->charge_efficiency;
+	
+	if(battery->current_ma < 150 && (s_soc.coeff_soc - soc_info->soc) > 5.0)
+	{
+		return charge_efficiency;
+	}
 
     /* 根据补偿 SOC 与主 SOC 的差值修正充电积分速度。 */
     charge_efficiency += ((s_soc.coeff_soc - soc_info->soc) * 1.75);
@@ -529,6 +534,8 @@ static double bms_soc_charge_efficiency(
     {
         charge_efficiency = 0.0001;
     }
+	
+
 
     return charge_efficiency;
 }

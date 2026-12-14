@@ -36,7 +36,7 @@
  *        连续满足条件超过 10000 次 1ms 任务调用后，
  *        置位 low_battery_flg。
  */
-#define SYSTEM_SLEEP_LOW_BATTERY_DELAY_TIME (10000U)
+#define SYSTEM_SLEEP_LOW_BATTERY_DELAY_TIME (3000U)
 
 /**
  * @brief 系统无负载休眠等待时间
@@ -49,6 +49,19 @@
  *        尚未直接使用此宏。
  */
 #define SYSTEM_SLEEP_NON_LOADER_DELAY_TIME  (10000U)
+
+
+/**
+ * @brief 系统无负载休眠等待时间
+ * @note  设备关机、风扇及雾化关闭，
+ *        电池 SOC 不低于 0.5% 且 USB 未插入时，
+ *        满足延时条件后可触发无负载休眠。
+ *
+ *        当前 sleep.c 中无负载判断使用的是
+ *        SYSTEM_SLEEP_LOW_BATTERY_DELAY_TIME，
+ *        尚未直接使用此宏。
+ */
+#define SYSTEM_SLEEP_SOC_ADJUSTING_DELAY_TIME  (10000U)
 
 
 /* Typedef -----------------------------------------------------------------------------------------------------------*/
@@ -122,6 +135,7 @@ typedef struct
 
 } sleep_t;
 
+extern sleep_t sleep_ctrl;
 
 /* Function declarations ---------------------------------------------------------------------------------------------*/
 

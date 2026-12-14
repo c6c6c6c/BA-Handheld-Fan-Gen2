@@ -29,6 +29,7 @@
 #include "fan.h"
 #include "param.h"
 
+
 #include "bms_convert.h"
 #include "bms_soc.h"
 /* Macro -------------------------------------------------------------------------------------------------------------*/
@@ -240,16 +241,25 @@ void btn_power_event(void)
         System.logic.save_flg = false;
 
         /* 累计启动等待计数。 */
-        first++;
 
-        /*
-         * 启动超过 50 次调用后，
-         * 如果电源键未保持按下，则禁止恢复历史运行状态。
-         */
-        if (botton_getCurrState(BUTTON_ITEM_POWER) != BUTTON_PRESS && first > 50)
+        if(first < 2000)
+        {
+            first++;
+
+            /*
+            * 启动超过 50 次调用后，
+            * 如果电源键未保持按下，则禁止恢复历史运行状态。
+            */
+            if (botton_getCurrState(BUTTON_ITEM_POWER) != BUTTON_PRESS && first > 50)
+            {
+                IsAllowRead = false;
+            }
+        }
+        else
         {
             IsAllowRead = false;
         }
+
 
         return;
     }
@@ -539,7 +549,11 @@ void app_dev_logic(void)
 
             /* 请求更新显示状态。 */
             System.logic.display_flg     = true;
-            System.logic.display_soc_flg = true;
+            if(bms_battery.soc_Init)
+            {
+                System.logic.display_soc_flg = true;
+            }
+
         }
 
         /* 风扇目标档位不为关闭时，累计风扇运行时间。 */

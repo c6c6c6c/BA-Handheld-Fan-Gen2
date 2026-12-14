@@ -19,7 +19,7 @@
 #include "param.h"
 #include "fan_protocol.h"
 #include <float.h>
-
+#include "sleep.h"
 
 /* Variables ---------------------------------------------------------------------------------------------------------*/
 
@@ -228,7 +228,7 @@ void app_bms_soc_update(uint16_t curr_adc)
              * 睡眠恢复要求稳定计数超过 3 次。
              */
             if ((Cnt > 20 && System.soc_sleep == false)
-            ||  (Cnt > 3  && System.soc_sleep == true))
+            ||  (Cnt > 1  && System.soc_sleep == true))
             {
                 /* 根据当前电池电压查询 OCV-SOC 映射表。 */
                 float real_soc = bms_soc_from_ocv(bms_battery.voltage_v);
@@ -255,6 +255,8 @@ void app_bms_soc_update(uint16_t curr_adc)
                     {
                         bms_battery.soc_info.soc = real_soc;
                     }
+                    System.logic.fan_mode  = sleep_ctrl.rouse.bit.fan_btn  ? FAN_MODE_1         : FAN_MODE_0;
+                    System.logic.mist_mode = sleep_ctrl.rouse.bit.mist_btn ? MIST_MODE_CONTINUE : MIST_MODE_CLOSE;
                 }
 
                 /* 标记 SOC 初始化完成并清除睡眠恢复状态。 */

@@ -37,7 +37,7 @@
 #include "fan_protocol.h"
 #include "aip650e.h"
 
-
+#include "bms_convert.h"
 /* Macro -------------------------------------------------------------------------------------------------------------*/
 
 
@@ -151,7 +151,7 @@ static void sleep_non_loader_handle(void)
 {
     /* 判断系统是否处于关机且无负载状态。 */
     bool state =
-        (System.logic.power == 1U)                              &&
+        (System.logic.power == 1U)                              && 0 &&
         (bms_battery.soc_info.soc >= 0.5)                       &&
         (System.logic.fan_mode    == FAN_MODE_0)                &&
         (System.logic.mist_mode   == MIST_MODE_CLOSE)           &&
@@ -315,7 +315,7 @@ static void sleep_rouse_rule(void)
             || (sleep_ctrl.rouse.bit.mist_btn && (LL_GPIO_ReadInputPort(MIST_SW_PORT)    & MIST_SW_PIN)  == 0))
             {
                 Cnt++;
-                if(Cnt > 8000) // ≈30ms消抖
+                if(Cnt > 2000) // ≈30ms消抖
                 {
                     if(sleep_ctrl.rouse.bit.power)
                     {
@@ -551,7 +551,7 @@ static void enter_stop_mode(void)
 	
 	/* 清除上一轮记录的唤醒来源。 */
 	sleep_ctrl.rouse.data = 0;
-
+	
     do
     {
 #if SYSTEM_WDG_EN
@@ -676,74 +676,76 @@ void sleep_1ms_task(void)
     /* 任一休眠条件满足时，执行低功耗处理。 */
     if (sleep_ctrl.flg.data)
     {
-        /*
-         * 低电量休眠前保存 BMS 数据。
-         * 具体保存内容由 app_bms_Save() 实现决定。
-         */
-        if (sleep_ctrl.flg.bit.low_battery_flg)
-        {
-            app_bms_Save();
-        }
+		/*
+		* 低电量休眠前保存 BMS 数据。
+		* 具体保存内容由 app_bms_Save() 实现决定。
+		*/
+		if (sleep_ctrl.flg.bit.low_battery_flg)
+		{
+			app_bms_Save();
+		}
 
-        /* 清除 AiP650E 显示内容。 */
-        aip650_clear();
+		/* 清除 AiP650E 显示内容。 */
+		aip650_clear();
 
-        /* 配置休眠 GPIO 状态及外部唤醒输入。 */
-        gpio_sleep_open();
+		/* 配置休眠 GPIO 状态及外部唤醒输入。 */
+		gpio_sleep_open();
 
-        /*
-         * 关闭 ADC、PGA、定时器及通信模块，
-         * 降低休眠期间的外设功耗。
-         */
-        bsp_adc_Deinit();
-        bsp_pga2_Deinit();
-        bsp_tim1_Deinit();
-        bsp_tim3_Deinit();
-        bsp_tim16_Deinit();
-        fan_protocol_Deinit();
+		/*
+		* 关闭 ADC、PGA、定时器及通信模块，
+		* 降低休眠期间的外设功耗。
+		*/
+		bsp_adc_Deinit();
+		bsp_pga2_Deinit();
+		bsp_tim1_Deinit();
+		bsp_tim3_Deinit();
+		bsp_tim16_Deinit();
+		fan_protocol_Deinit();
 
-        /*
-         * 进入深度低功耗循环。
-         * 外部中断请求退出后恢复正常运行。
-         */
-        enter_stop_mode();
+		/*
+		* 进入深度低功耗循环。
+		* 外部中断请求退出后恢复正常运行。
+		*/
+		enter_stop_mode();
 
-        /*
-         * 系统主时钟恢复后，
-         * 重新初始化 GPIO、采样及通信相关外设。
-         */
-        bsp_gpio_Init();
+		/*
+		* 系统主时钟恢复后，
+		* 重新初始化 GPIO、采样及通信相关外设。
+		*/
+		bsp_gpio_Init();
 
-        /* 恢复 PGA2 模拟信号放大功能。 */
-        bsp_pga2_Init();
+		/* 恢复 PGA2 模拟信号放大功能。 */
+		bsp_pga2_Init();
 
-        /* 恢复 ADC 并重新启动采样。 */
-        bsp_adc_Init();
-        bsp_adc_Start();
+		/* 恢复 ADC 并重新启动采样。 */
+		bsp_adc_Init();
+		bms_convert_Init();
+		bsp_adc_Start();
 
-        /* 恢复 TIM3 定时器。 */
-        bsp_tim3_Init();
-        bsp_tim3_Start();
+		/* 恢复 TIM3 定时器。 */
+		bsp_tim3_Init();
+		bsp_tim3_Start();
 
-        /* 恢复风扇 PWM 及反馈定时器。 */
-        bsp_tim1_Init();
+		/* 恢复风扇 PWM 及反馈定时器。 */
+		bsp_tim1_Init();
 
-        /* 恢复雾化 PWM 定时器。 */
-        bsp_tim16_Init();
+		/* 恢复雾化 PWM 定时器。 */
+		bsp_tim16_Init();
 
-        /* 恢复通信协议模块。 */
-        fan_protocol_Init();
-		
+		/* 恢复通信协议模块。 */
+		fan_protocol_Init();
 
-        /*
-         * 标记 SOC 需要执行睡眠恢复相关处理，
-         * 并清除当前电池 SOC 初始化状态。
-         */
+
+
+		/*
+		* 标记 SOC 需要执行睡眠恢复相关处理，
+		* 并清除当前电池 SOC 初始化状态。
+		*/
         System.soc_sleep         = true;
-		System.logic.display_flg = true;
         bms_battery.soc_Init     = false;
+		System.logic.display_flg = true;
+		/* 清除全部休眠触发标志。 */
+		sleep_ctrl.flg.data = 0U;
 
-        /* 清除全部休眠触发标志。 */
-        sleep_ctrl.flg.data = 0U;
     }
 }

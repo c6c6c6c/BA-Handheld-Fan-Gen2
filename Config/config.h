@@ -36,6 +36,6 @@
                                 FIRMWARE_BUILD_MONTH * 100U + FIRMWARE_BUILD_DAY)
 
 /** 设备型号字符串。 */
-#define DEVICE_MODEL          "BA Fan Gen2"
+#define DEVICE_MODEL          "BA Fan Gen2 - Low"
 
 #endif /* CONFIG_H */

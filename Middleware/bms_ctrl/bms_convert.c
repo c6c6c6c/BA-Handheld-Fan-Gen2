@@ -186,7 +186,7 @@ double bms_battery_voltage(uint32_t vrefAdc)
     }
 
     /* 固定参数已合并到换算分子中，运行时仅需一次除法。 */
-    return BMS_BATTERY_VOLTAGE_NUMERATOR / (double)vrefAdc / 1.02046 * 1.00097;
+    return BMS_BATTERY_VOLTAGE_NUMERATOR / (double)vrefAdc / 1.02046 * 1.00097 + 0.01;
 }
 
 
