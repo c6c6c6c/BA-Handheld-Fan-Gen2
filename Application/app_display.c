@@ -29,6 +29,7 @@
 #include "app_system.h"
 #include "app_bms.h"
 #include "button.h"
+#include "sleep.h"
 #endif
 
 #ifdef BOOT_PROJECT
@@ -39,13 +40,16 @@
 /* Macro -------------------------------------------------------------------------------------------------------------*/
 
 /** 数字显示无效索引，用于关闭对应数码管 */
-#define APP_DISPLAY_NUM_BLANK          0xFFU
+#define APP_DISPLAY_NUM_BLANK               0xFFU
 
 /** 显示寄存器强制刷新周期，单位 ms */
-#define APP_DISPLAY_REFRESH_TIME_MS    1000U
+#define APP_DISPLAY_REFRESH_TIME_MS         1000U
+
+/** 显示寄存器强制刷新周期，单位 ms */
+#define APP_DISPLAY_FAST_REFRESH_TIME_MS    20U
 
 /** OTA 升级状态显示切换周期，单位 ms */
-#define APP_DISPLAY_BOOT_SWITCH_MS     500U
+#define APP_DISPLAY_BOOT_SWITCH_MS          500U
 
 
 /* Variables ---------------------------------------------------------------------------------------------------------*/
@@ -164,8 +168,16 @@ static void app_display_dev(void)
     }
 
     /* 定时强制刷新所有显示寄存器。 */
+#ifdef APP_PROJECT
+    if (timer_base_Count(&_time) >= APP_DISPLAY_REFRESH_TIME_MS || System.logic.sleep_fast_display)
+#else
     if (timer_base_Count(&_time) >= APP_DISPLAY_REFRESH_TIME_MS)
+#endif
     {
+        #ifdef APP_PROJECT
+            if(System.logic.sleep_fast_display){System.logic.sleep_fast_display --;}
+        #endif
+
         /* 强制更新显示控制寄存器。 */
         (void)aip650_WriteControl(&aip650e.ctrl);
 
@@ -355,12 +367,29 @@ static void app_display_logic(void)
 {
     static timer_base_t _timer     = {0};
     static timer_base_t _timer_soc = {0};
-
-    if (System.logic.power)
+ 
+    if( bms_battery.soc_Init == false 
+    && !(bms_battery.soc_info.soc < 0.5 || System.logic.limit_update)
+    && (sleep_ctrl.rouse.bit.fan_btn || sleep_ctrl.rouse.bit.mist_btn))
+    {
+        if(sleep_ctrl.rouse.bit.fan_btn)
+        {
+            app_display_fanmode(FAN_MODE_TYPE_NUM - FAN_MODE_1);
+            display.bit.fanIcon = true;
+        }
+        else
+        {
+            app_display_fanmode(FAN_MODE_0);
+            display.bit.fanIcon = false;
+        }
+        display.bit.mist            = sleep_ctrl.rouse.bit.mist_btn;
+        display.bit.percentageIcon  = false;
+    }
+    else if (System.logic.power)
     {
         /* 更新风机、雾化及百分比图标状态。 */
         display.bit.percentageIcon = false;
-        display.bit.fanIcon        = (System.logic.fan_mode != 0U);
+        display.bit.fanIcon        = (System.logic.fan_mode  != 0U);
         display.bit.mist           = (System.logic.mist_duty != 0U) || System.logic.mist_mode == MIST_MODE_CONTINUE;
 
         /*
@@ -408,6 +437,7 @@ static void app_display_logic(void)
     /* SOC 未初始化时，不进行充电或低电量提示。 */
     if (bms_battery.soc_Init == false)
     {
+        timer_base_Rst(&_timer_soc);
         return;
     }
 

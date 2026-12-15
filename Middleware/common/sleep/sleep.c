@@ -167,7 +167,7 @@ static void sleep_non_loader_handle(void)
         sleep_ctrl.non_loader_count++;
 
         /* 等待计数超过阈值后触发无负载休眠。 */
-        if (sleep_ctrl.non_loader_count > SYSTEM_SLEEP_LOW_BATTERY_DELAY_TIME)
+        if (sleep_ctrl.non_loader_count > SYSTEM_SLEEP_NON_LOADER_DELAY_TIME)
         {
             sleep_ctrl.non_loader_count       = 0;
             sleep_ctrl.flg.bit.non_loader_flg = true;
@@ -315,11 +315,19 @@ static void sleep_rouse_rule(void)
             || (sleep_ctrl.rouse.bit.mist_btn && (LL_GPIO_ReadInputPort(MIST_SW_PORT)    & MIST_SW_PIN)  == 0))
             {
                 Cnt++;
-                if(Cnt > 2000) // ≈30ms消抖
+                if(Cnt > 2000) // ≈8ms消抖
                 {
                     if(sleep_ctrl.rouse.bit.power)
                     {
-                        System.logic.display_soc_flg = true;
+						if(bms_battery.soc_info.soc >= 0.5)
+						{
+							System.logic.display_soc_flg = true;
+							System.logic.limit_update    = false;
+						}
+                    }
+                    else if(sleep_ctrl.rouse.bit.fan_btn || sleep_ctrl.rouse.bit.mist_btn)
+                    {
+                        System.logic.sleep_fast_display = 3;
                     }
                     break;
                 }

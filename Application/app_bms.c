@@ -257,6 +257,7 @@ void app_bms_soc_update(uint16_t curr_adc)
                     }
                     System.logic.fan_mode  = sleep_ctrl.rouse.bit.fan_btn  ? FAN_MODE_1         : FAN_MODE_0;
                     System.logic.mist_mode = sleep_ctrl.rouse.bit.mist_btn ? MIST_MODE_CONTINUE : MIST_MODE_CLOSE;
+                    
                 }
 
                 /* 标记 SOC 初始化完成并清除睡眠恢复状态。 */

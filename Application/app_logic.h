@@ -79,6 +79,7 @@ typedef struct
     bool             load_close_flg;     /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
 	bool             limit_update;       /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
 	
+	uint16_t         sleep_fast_display; /**< 睡眠唤醒后快速唤醒屏幕标志 */
 } app_logic_t;
 
 

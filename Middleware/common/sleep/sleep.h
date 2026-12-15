@@ -36,7 +36,7 @@
  *        连续满足条件超过 10000 次 1ms 任务调用后，
  *        置位 low_battery_flg。
  */
-#define SYSTEM_SLEEP_LOW_BATTERY_DELAY_TIME (3000U)
+#define SYSTEM_SLEEP_LOW_BATTERY_DELAY_TIME (10000U)
 
 /**
  * @brief 系统无负载休眠等待时间

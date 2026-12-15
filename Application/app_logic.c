@@ -313,7 +313,6 @@ void usb_in_event(void)
 
     if(last_usb != System.logic.usb_present)
     {
-        
         display_flg = true;
         last_usb    = System.logic.usb_present;
     }
