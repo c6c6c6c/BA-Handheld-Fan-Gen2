@@ -2,7 +2,7 @@
 /**
  ***********************************************************************************************************************
  * @file    app_logic.c
- * @brief   应用层设备控制，实现按键处理、运行状态管理、故障联锁及风机异常检测
+ * @brief   应用层设备控制，实现按键处理、电源管理、电流校准、故障联锁及风机异常检测
  * @author  Su Jiawei
  * @version 1.0.0
  * @date    2025-09-03
@@ -14,7 +14,6 @@
 /* Includes ----------------------------------------------------------------------------------------------------------*/
 
 #include "bsp_tim16.h"
-
 
 #include "app_sampling.h"
 #include "app_protect.h"
@@ -29,9 +28,9 @@
 #include "fan.h"
 #include "param.h"
 
-
 #include "bms_convert.h"
 #include "bms_soc.h"
+
 /* Macro -------------------------------------------------------------------------------------------------------------*/
 
 
@@ -39,35 +38,43 @@
 
 /**
  * @brief 设备运行状态持久化缓存
- * @note  保存风扇档位、雾化模式及电源状态。
- *        用于与当前运行状态比较，仅在参数变化时写入 Flash。
+ * @note  保存风机档位、雾化模式及设备电源状态。
+ *
+ *        通过比较当前运行状态与缓存内容，
+ *        判断是否需要更新 Flash 中的系统参数。
  */
 logic_save_t logic_save = {FAN_MODE_0, MIST_MODE_CLOSE, false};
 
+/**
+ * @brief 风机 ADC 差分滑动窗口运行状态
+ * @note  保存电机采样序号、最近采样值、差分窗口、
+ *        有效样本数量、窗口累计差分及循环写入索引。
+ */
+motor_diff_t fan_curr_diff;
 
 /* Exported functions ------------------------------------------------------------------------------------------------*/
 
 /*******************************************************************************
 //  Function   : app_logic_Restore
-//  Description: 从 Flash 恢复已保存的设备运行状态
+//  Description: 从 Flash 恢复设备运行状态
 //  Param      : None
 //  Return     : None
-//  Others     : 从 SYSTEM 参数分区读取 logic_save_t 数据；
-//               将保存的风扇档位、雾化模式及电源状态恢复至 System.logic；
-//               同步 lastpower，避免恢复时误判电源状态变化；
-//               数据有效性及读取失败处理由参数管理模块负责
+//  Others     : 从 SYSTEM 参数分区读取设备运行状态；
+//               恢复风机档位、雾化模式及系统电源状态；
+//               同步 lastpower，避免恢复时误判电源状态切换；
+//               参数有效性由底层参数管理模块负责
 //  Author     : Chen Liang 2026-10-21
 *******************************************************************************/
 void app_logic_Restore(void)
 {
-    /* 从 Flash 恢复设备运行状态缓存。 */
+    /* 从 Flash 读取已保存的设备运行参数。 */
     param_system_read((uint8_t *)&logic_save, sizeof(logic_save_t));
 
-    /* 恢复风扇档位及雾化工作模式。 */
+    /* 恢复风机档位及雾化工作模式。 */
     System.logic.fan_mode  = logic_save.fan_mode;
     System.logic.mist_mode = logic_save.mist_mode;
 
-    /* 同步当前及上一次电源状态。 */
+    /* 恢复系统电源状态并同步上一次电源状态。 */
     System.logic.lastpower = logic_save.power;
     System.logic.power     = logic_save.power;
 }
@@ -78,25 +85,25 @@ void app_logic_Restore(void)
 //  Description: 检测设备运行状态变化并保存至 Flash
 //  Param      : None
 //  Return     : None
-//  Others     : 比较当前运行状态与已保存的参数缓存；
-//               仅当风扇档位、雾化模式或电源状态发生变化时更新缓存；
-//               通过 param_system_save() 写入 SYSTEM 参数分区；
-//               不保存运行计时、实时 PWM 参数及故障状态
+//  Others     : 比较当前运行状态与历史保存缓存；
+//               风机档位、雾化模式或电源状态变化时更新缓存；
+//               调用 param_system_save() 保存至 SYSTEM 参数分区；
+//               不保存实时采样、故障状态及运行计时
 //  Author     : Chen Liang 2026-10-21
 *******************************************************************************/
 void app_logic_Save(void)
 {
-    /* 检测需要持久化的设备运行参数是否发生变化。 */
+    /* 检测需要持久化的运行参数是否发生变化。 */
     if (logic_save.fan_mode  != System.logic.fan_mode
     ||  logic_save.mist_mode != System.logic.mist_mode
     ||  logic_save.power     != System.logic.power)
     {
-        /* 更新系统参数缓存。 */
+        /* 同步最新运行状态至保存缓存。 */
         logic_save.fan_mode  = System.logic.fan_mode;
         logic_save.mist_mode = System.logic.mist_mode;
         logic_save.power     = System.logic.power;
 
-        /* 将更新后的设备运行状态保存至 Flash。 */
+        /* 将运行状态保存至 Flash。 */
         param_system_save((uint8_t *)&logic_save, sizeof(logic_save_t));
     }
 }
@@ -104,14 +111,15 @@ void app_logic_Save(void)
 
 /*******************************************************************************
 //  Function   : btn_fan_event
-//  Description: 处理风扇按键事件及运行档位切换
-//  Param      : event           - 当前风扇按键事件
-//               triggerInterval - 长按保持事件计数复位阈值
+//  Description: 处理风机按键事件及运行档位切换
+//  Param      : event           - 当前风机按键事件
+//               triggerInterval - 长按保持事件计数阈值
 //  Return     : None
-//  Others     : 短按释放时切换至下一风扇档位；
-//               档位按照 FAN_MODE_TYPE_NUM 循环；
-//               切换完成后置位显示标志；
-//               长按保持事件仅更新内部计数，不改变风扇档位
+//  Others     : 长按保持期间请求刷新显示并累计事件计数；
+//               短按释放时切换风机档位；
+//               风机关闭时切换至 FAN_MODE_1；
+//               其他档位通过递减方式切换；
+//               档位变化后设置显示刷新标志
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void btn_fan_event(button_event_t event, uint16_t triggerInterval)
@@ -121,39 +129,50 @@ void btn_fan_event(button_event_t event, uint16_t triggerInterval)
     switch (event)
     {
         case BUTTON_EVENT_LONG_PRESS_HOLD:
-			System.logic.display_flg = true;
-            /* 长按保持期间累计计数，达到阈值后清零。 */
+        {
+            /* 长按期间请求刷新显示状态。 */
+            System.logic.display_flg = true;
+
+            /* 累计长按保持事件次数，到达阈值后清零。 */
             if (++Cnt >= triggerInterval)
             {
                 Cnt = 0U;
             }
+
             break;
+        }
 
         case BUTTON_EVENT_SHORT_PRESS_RELEASE:
-
-            /* 短按释放时更新内部计数。 */
+        {
+            /* 更新内部事件计数。 */
             Cnt = triggerInterval;
-			if(System.logic.fan_mode == FAN_MODE_0)
-			{
-				System.logic.fan_mode = FAN_MODE_1;
-			}
-			else
-			{
-				/* 风扇档位递增并循环切换。 */
-				System.logic.fan_mode--;
-			}
 
+            /* 风机关闭时切换至第一档。 */
+            if (System.logic.fan_mode == FAN_MODE_0)
+            {
+                System.logic.fan_mode = FAN_MODE_1;
+            }
+            else
+            {
+                /* 当前档位递减。 */
+                System.logic.fan_mode--;
+            }
+
+            /* 原档位循环处理方式，当前未启用。 */
             //System.logic.fan_mode %= FAN_MODE_TYPE_NUM;
 
-            /* 请求更新显示状态。 */
+            /* 通知显示模块刷新风机档位。 */
             System.logic.display_flg = true;
+
             break;
+        }
 
         default:
-
-            /* 其他按键事件不改变风扇档位。 */
+        {
+            /* 其他按键事件不修改风机档位。 */
             Cnt = triggerInterval;
             break;
+        }
     }
 }
 
@@ -162,13 +181,13 @@ void btn_fan_event(button_event_t event, uint16_t triggerInterval)
 //  Function   : btn_mist_event
 //  Description: 处理雾化按键事件及工作模式切换
 //  Param      : event           - 当前雾化按键事件
-//               triggerInterval - 长按保持事件计数复位阈值
+//               triggerInterval - 长按保持事件计数阈值
 //  Return     : None
-//  Others     : 短按释放时切换至下一雾化模式；
+//  Others     : 长按保持期间更新事件计数及显示状态；
+//               短按释放时切换至下一雾化模式；
 //               雾化模式按照 MIST_MODE_NUM 循环；
-//               从关闭模式切换时清零雾化累计运行计时；
-//               模式切换后置位显示标志；
-//               长按保持事件仅更新内部计数
+//               从关闭状态切换时清除雾化累计工作时间；
+//               模式变化后请求刷新显示
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void btn_mist_event(button_event_t event, uint16_t triggerInterval)
@@ -178,52 +197,60 @@ void btn_mist_event(button_event_t event, uint16_t triggerInterval)
     switch (event)
     {
         case BUTTON_EVENT_LONG_PRESS_HOLD:
-			System.logic.display_flg = true;
-            /* 长按保持期间累计计数，达到阈值后清零。 */
+        {
+            /* 长按期间请求刷新显示状态。 */
+            System.logic.display_flg = true;
+
+            /* 累计长按保持事件次数。 */
             if (++Cnt >= triggerInterval)
             {
                 Cnt = 0U;
             }
+
             break;
+        }
 
         case BUTTON_EVENT_SHORT_PRESS_RELEASE:
-
-            /* 短按释放时更新内部计数。 */
+        {
+            /* 更新内部事件计数。 */
             Cnt = triggerInterval;
 
-            /* 雾化从关闭状态切换时，清除累计运行计时。 */
+            /* 从关闭状态启动雾化时清除本次累计工作时间。 */
             if (System.logic.mist_mode == MIST_MODE_CLOSE)
             {
                 System.logic.mistTimes = 0;
             }
 
-            /* 雾化模式递增并循环切换。 */
+            /* 雾化模式递增并按照模式总数循环。 */
             System.logic.mist_mode++;
             System.logic.mist_mode %= MIST_MODE_NUM;
 
-            /* 请求更新显示状态。 */
+            /* 通知显示模块刷新雾化状态。 */
             System.logic.display_flg = true;
+
             break;
+        }
 
         default:
-
-            /* 其他按键事件不改变雾化模式。 */
+        {
+            /* 其他按键事件不修改雾化工作模式。 */
             Cnt = triggerInterval;
             break;
+        }
     }
 }
 
 
 /*******************************************************************************
 //  Function   : btn_power_event
-//  Description: 根据启动等待、SOC 初始化及电源键状态更新设备电源
+//  Description: 根据启动等待、SOC 初始化及电源按键状态管理系统电源
 //  Param      : None
 //  Return     : None
-//  Others     : 启动初期等待计数达到 2000，且要求 SOC 初始化完成；
-//               等待期间强制关闭设备并禁止正常运行逻辑；
-//               根据启动阶段电源键状态决定是否允许恢复历史参数；
-//               满足启动条件后设置 save_flg；
-//               根据电源键实时状态更新设备开关机标志
+//  Others     : 系统启动初期等待至少 2000 次任务调用；
+//               SOC 未初始化完成时强制保持关机状态；
+//               根据启动阶段电源按键状态决定是否恢复历史参数；
+//               首次满足启动条件后设置 save_flg；
+//               正常运行期间根据电源按键实时状态更新电源标志
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void btn_power_event(void)
@@ -232,42 +259,31 @@ void btn_power_event(void)
     static bool IsAllowRead = true;
 
     /*
-     * 启动等待计数未达到阈值，
-     * 或电池 SOC 尚未完成初始化时，保持设备关机。
+     * 启动等待尚未完成或 SOC 尚未初始化时，
+     * 强制保持设备关机并禁止进入正常运行阶段。
      */
-    if (first < 2000 || bms_battery.soc_Init == false)
+    if (first < 2000)
     {
         System.logic.power    = 0;
         System.logic.save_flg = false;
 
-        /* 累计启动等待计数。 */
+        first++;
 
-        if(first < 2000)
-        {
-            first++;
-
-            /*
-            * 启动超过 50 次调用后，
-            * 如果电源键未保持按下，则禁止恢复历史运行状态。
-            */
-            if (botton_getCurrState(BUTTON_ITEM_POWER) != BUTTON_PRESS && first > 50)
-            {
-                IsAllowRead = false;
-            }
-        }
-        else
-        {
-            IsAllowRead = false;
-        }
-
-
+		/*
+		 * 启动超过 50 次任务调用后，
+		 * 若电源按键未按下，则不允许恢复历史运行状态。
+		 */
+		if (botton_getCurrState(BUTTON_ITEM_POWER) != BUTTON_PRESS && first > 50)
+		{
+			IsAllowRead = false;
+		}
         return;
     }
     else
     {
         /*
-         * 首次满足启动条件时，
-         * 根据启动阶段电源键状态决定是否恢复历史参数。
+         * 首次满足正常运行条件时，
+         * 根据启动阶段记录的标志决定是否恢复 Flash 参数。
          */
         if (System.logic.save_flg == false)
         {
@@ -276,13 +292,13 @@ void btn_power_event(void)
                 app_logic_Restore();
             }
 
-            /* 标记启动初始化及运行状态恢复阶段完成。 */
+            /* 标记启动阶段完成。 */
             System.logic.save_flg = true;
         }
     }
 
-    /* 根据电源键当前按下状态更新设备电源状态。 */
-    if (botton_getCurrState(BUTTON_ITEM_POWER) == BUTTON_PRESS)
+    /* 根据电源按键当前状态更新设备开关机标志。 */
+    if (botton_getCurrState(BUTTON_ITEM_POWER) == BUTTON_PRESS && bms_battery.soc_Init)
     {
         System.logic.power = 1;
     }
@@ -295,31 +311,36 @@ void btn_power_event(void)
 
 /*******************************************************************************
 //  Function   : usb_in_event
-//  Description: 更新 USB 输入插入状态
+//  Description: 更新 USB 输入状态并触发显示刷新
 //  Param      : None
 //  Return     : None
-//  Others     : 通过 BMS_IO_USB_IS_PRESENT() 读取 USB 检测状态；
-//               将检测结果同步至 System.logic.usb_present；
-//               供 BMS、电源通路及负载切换逻辑使用
+//  Others     : 通过 BMS_IO_USB_IS_PRESENT() 读取 USB 输入状态；
+//               将检测结果同步至系统逻辑状态；
+//               检测 USB 插入或拔出状态变化；
+//               状态变化超过 20ms 后请求显示刷新；
+//               该函数未对 USB 状态本身执行稳定去抖
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void usb_in_event(void)
 {
-    static bool last_usb    = false;
-    static bool display_flg = false;
-    static timer_base_t _timer = {0};
-    /* 同步 USB 输入检测状态。 */
+    static bool last_usb           = false;
+    static bool display_flg        = false;
+    static timer_base_t _timer     = {0};
+
+    /* 读取当前 USB 输入检测状态。 */
     System.logic.usb_present = BMS_IO_USB_IS_PRESENT();
 
-    if(last_usb != System.logic.usb_present)
+    /* 检测 USB 输入状态是否发生变化。 */
+    if (last_usb != System.logic.usb_present)
     {
         display_flg = true;
         last_usb    = System.logic.usb_present;
     }
 
-    if(display_flg)
+    /* USB 状态发生变化后等待显示刷新延时。 */
+    if (display_flg)
     {
-        if(timer_base_Count(&_timer) > 20)
+        if (timer_base_Count(&_timer) > 20)
         {
             System.logic.display_flg = true;
             display_flg = false;
@@ -327,156 +348,226 @@ void usb_in_event(void)
     }
     else
     {
+        /* 无待处理显示事件时复位计时器。 */
         timer_base_Rst(&_timer);
     }
-
 }
 
+
 /*******************************************************************************
-//  Function   : app_dev_limit
-//  Description: 根据电池 SOC 限制风扇档位及雾化功能
+//  Function   : app_dev_static_curr_adjust
+//  Description: 根据设备静态负载及电流稳定性执行电池电流校准
 //  Param      : None
 //  Return     : None
-//  Others     : SOC 低于 10.5% 时关闭风扇及雾化；
-//               SOC 处于 10.5%～30.5% 时关闭雾化；
-//               同时将风扇 4/5 档限制为 3 档；
-//               SOC 不低于 30.5% 时不执行额外档位限制；
-//               本函数仅修改应用层目标运行模式
+//  Others     : 按 SAMPLE_ACCUM_COUNT 对应周期执行；
+//               比较本次与上次电池电流的绝对变化量；
+//               要求风机和雾化均关闭；
+//               根据 USB 输入及 VIN 控制状态判断校准条件；
+//               电池电流低于 -100mA 且变化量小于 50mA 时累计；
+//               连续满足条件达到 10 次后调用电流校准接口；
+//               根据显示亮度选择不同的电流补偿参数
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_dev_static_curr_adjust(void)
 {
-	static timer_base_t _timer = {0};
-	static uint32_t Cnt = 0;
-	static double last_current_ma; 
-	double diff_current_ma;
+    static timer_base_t _timer = {0};
+    static uint32_t Cnt = 0;
+    static double last_current_ma;
+
+    double diff_current_ma;
 	
-	if(!timer_base_Timing(&_timer,SAMPLE_ACCUM_COUNT))return;
-	
-	diff_current_ma = last_current_ma - bms_battery.current_ma;
-	last_current_ma = bms_battery.current_ma;
-	diff_current_ma = diff_current_ma < 0.0 ? -diff_current_ma : diff_current_ma;
-	
-	if((System.logic.mist_mode   == MIST_MODE_CLOSE)
-	&& (System.logic.fan_mode    == FAN_MODE_0)
-	&& (System.logic.usb_present == false || (System.logic.usb_present && System.io_real.bit.vin_ctrl))
-	&& (bms_battery.current_ma < -100)
-	&& (diff_current_ma < 50))
-	{
-		Cnt++;
-        /* 检查突降事件对应的计时状态。 */
+	if(bms_battery.soc_Init == false){return;}
+
+    /* 仅在指定采样周期到达后更新。 */
+    if (!timer_base_Timing(&_timer, SAMPLE_ACCUM_COUNT))
+    {
+        return;
+    }
+
+    /* 计算相邻两次电池电流的变化量。 */
+    diff_current_ma = last_current_ma - bms_battery.current_ma;
+    last_current_ma = bms_battery.current_ma;
+
+    /* 将电流差值转换为绝对值。 */
+    diff_current_ma = diff_current_ma < 0.0 ? -diff_current_ma : diff_current_ma;
+
+    /*
+     * 静态电流校准条件：
+     * 1. 雾化处于关闭模式；
+     * 2. 风机处于关闭档位；
+     * 3. USB 未插入，或 USB 已插入且 VIN 控制有效；
+     * 4. 电池电流低于 -100mA；
+     * 5. 相邻两次电流变化小于 50mA。
+     */
+    if ((System.logic.mist_mode == MIST_MODE_CLOSE)
+    &&  (System.logic.fan_mode == FAN_MODE_0)
+    &&  (System.logic.usb_present == false || (System.logic.usb_present && System.io_real.bit.vin_ctrl))
+    &&  (bms_battery.current_ma < -100)
+    &&  (diff_current_ma < 50))
+    {
+        /* 累计连续满足静态电流校准条件的次数。 */
+        Cnt++;
+
+        /* 达到 10 次稳定采样后执行电流校准。 */
         if (Cnt >= 10)
         {
-			/* 根据当前 ADC、电池电压及补偿参数校准电流采样。 */
-			if(aip650e.ctrl.bit.brightness == BRIGHTNESS_7_LEVEL)
-			{
-				bms_battery_current_calibrate(bms_battery.adcValue[BMS_ADC_CURRENT],bms_battery.voltage_v,-63);
-			}
-			else
-			{
-				bms_battery_current_calibrate(bms_battery.adcValue[BMS_ADC_CURRENT],bms_battery.voltage_v,-14);
-			}
+            /*
+             * 根据 AiP650E 当前亮度选择补偿参数，
+             * 以区分不同显示负载对应的静态电流。
+             */
+            if (aip650e.ctrl.bit.brightness == BRIGHTNESS_7_LEVEL)
+            {
+                bms_battery_current_calibrate(bms_battery.adcValue[BMS_ADC_CURRENT],bms_battery.voltage_v,-63);
+            }
+            else
+            {
+                bms_battery_current_calibrate(bms_battery.adcValue[BMS_ADC_CURRENT],bms_battery.voltage_v,-14);
+            }
         }
-	}
-	else
-	{
-		Cnt = 0;
+    }
+    else
+    {
+        /* 校准条件失效时重新累计稳定采样次数。 */
+        Cnt = 0;
     }
 }
 
+
 /*******************************************************************************
 //  Function   : app_dev_limit
-//  Description: 根据电池 SOC 限制风扇档位及雾化功能
+//  Description: 根据电池 SOC、电压及限制标志管理负载限制
 //  Param      : None
 //  Return     : None
-//  Others     : SOC 低于 10.5% 时关闭风扇及雾化；
-//               SOC 处于 10.5%～30.5% 时关闭雾化；
-//               同时将风扇 4/5 档限制为 3 档；
-//               SOC 不低于 30.5% 时不执行额外档位限制；
-//               本函数仅修改应用层目标运行模式
+//  Others     : SOC 低于 0.5% 或限制标志有效时关闭风机和雾化；
+//               按指定采样周期检测限制标志恢复条件；
+//               系统关机或电池充电电流超过 50mA，且 SOC 已初始化时
+//               清除限制标志；
+//               电池端电压低于 3.05V 时重新设置限制标志；
+//               电压限制条件在当前调用中晚于负载关闭判断执行
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_dev_limit(void)
 {
-	static timer_base_t _timer = {0};
+    static timer_base_t _timer = {0};
+	static uint16_t     smallCurrCnt = 0;
 	
-    /* 电池 SOC 低于 0.5% 时关闭风扇及雾化。 */
+	if(bms_battery.soc_Init == false){return;}
+
+    /* 电池 SOC 过低或限制标志有效时关闭负载。 */
     if (bms_battery.soc_info.soc < 0.5 || System.logic.limit_update)
     {
         System.logic.mist_mode = MIST_MODE_CLOSE;
         System.logic.fan_mode  = FAN_MODE_0;
     }
+
+    /* 仅在指定采样周期执行电压及限制状态更新。 */
+    if (!timer_base_Timing(&_timer, SAMPLE_ACCUM_COUNT))
+    {
+        return;
+    }
+
+    /*
+     * 系统关机或电池电流大于 50mA，
+     * 且 SOC 已经初始化时清除限制标志。
+     */
+    if (System.logic.power == false || bms_battery.current_ma > 50)
+    {
+        System.logic.limit_update = false;
+    }
 	
-	if(!timer_base_Timing(&_timer,SAMPLE_ACCUM_COUNT))return;
-	
-	if((System.logic.power == false || bms_battery.current_ma > 50) && bms_battery.soc_Init)
+	if(fan.ramp.realPwm == fan.ramp.tagrtPwm
+	&& System.logic.fan_mode > FAN_MODE_0 
+	&& System.logic.fan_mode < FAN_MODE_TYPE_NUM
+	&& bms_battery.current_ma < 0
+	&& bms_battery.current_ma > -850)
 	{
-		System.logic.limit_update = false;
+		smallCurrCnt++;
+	}
+	else
+	{
+		smallCurrCnt = 0;
 	}
 	
-	if(bms_battery.voltage_v < 3.10)
-	{
-		System.logic.limit_update = true;
-	}
-	
+
+    /* 电池电压低于 3.05V 时设置负载限制标志。 */
+    if (bms_battery.voltage_v < 3.05 || smallCurrCnt > 2)
+    {
+        System.logic.limit_update = true;
+    }
 }
+
 
 /*******************************************************************************
 //  Function   : app_logic_fault
-//  Description: 根据锁存保护故障执行设备负载联锁控制
+//  Description: 执行系统保护联锁及欠压 SOC 强制修正
 //  Param      : None
 //  Return     : None
-//  Others     : 检查电池低压、过流及高温锁存保护标志；
-//               任意保护故障有效时关闭风扇及雾化目标模式；
-//               不直接清除保护故障锁存标志；
-//               保护恢复及锁存清除由保护管理模块负责
+//  Others     : 当电池欠压、过流或高温保护锁存时关闭风机和雾化；
+//               记录电池欠压实时故障持续时间；
+//               满足条件时将 SOC 强制修正至 0.49%；
+//               通过 soc_forced 避免重复强制修正；
+//               欠压锁存解除且满足恢复条件时触发 SOC 重新初始化；
+//               同步记录前一次欠压实时及锁存状态
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_logic_fault(void)
 {
     static bool soc_forced = false;
-	static bool last_hold_batteryLow,last_real_batteryLow;
-	static uint32_t batteryLow_Cnt;
+
+    static bool last_hold_batteryLow;
+    static bool last_real_batteryLow;
+
+    static uint32_t batteryLow_Cnt;
+
     /*
-     * 当电池低压、负载过流或温度过高保护锁存时，
-     * 禁止风扇及雾化负载继续运行。
+     * 电池欠压、过流或高温保护锁存时，
+     * 强制关闭风机及雾化目标工作模式。
      */
-    if (System.fault_hold.bit.batteryLow 
-	||  System.fault_hold.bit.currentHigh 
-	||  System.fault_hold.bit.tempHigh)
+    if (System.fault_hold.bit.batteryLow
+    ||  System.fault_hold.bit.currentHigh
+    ||  System.fault_hold.bit.tempHigh)
     {
-        /* 强制关闭风扇及雾化目标模式。 */
         System.logic.fan_mode  = FAN_MODE_0;
         System.logic.mist_mode = MIST_MODE_CLOSE;
     }
-	
 
-	
-	if(!System.fault_hold.bit.batteryLow)	
-	{
-		if(last_hold_batteryLow 
-		&& batteryLow_Cnt > 2000
-		&& bms_battery.soc_info.static_soc > 10.0)
-		{
-			bms_battery.soc_Init      = false;
-			System.logic.limit_update = false;
-		}
-		
-	}
-	
-	if(System.fault_real.bit.batteryLow && !last_real_batteryLow)
-	{
-		batteryLow_Cnt = 0;
-	}
-	else if(System.fault_real.bit.batteryLow)
-	{
-		batteryLow_Cnt++;
-	}
-	
-	 /* 欠压锁存期间仅强制设置一次；初始化未完成时持续重试。 */
-    if (System.fault_hold.bit.batteryLow 
-	 && bms_battery.soc_info.soc > 0.49f
-	 && batteryLow_Cnt < 2000)
+    /*
+     * 电池欠压锁存解除后，
+     * 若此前存在欠压锁存且计数超过 2000，
+     * 同时参考 SOC 大于 10%，则请求重新初始化 SOC。
+     */
+    if (!System.fault_hold.bit.batteryLow)
+    {
+        if (last_hold_batteryLow
+        &&  batteryLow_Cnt > 2000
+        &&  bms_battery.soc_info.static_soc > 10.0)
+        {
+            bms_battery.soc_Init      = false;
+            System.logic.limit_update = false;
+        }
+    }
+
+    /* 电池实时欠压故障刚出现时清除持续计数。 */
+    if (System.fault_real.bit.batteryLow && !last_real_batteryLow)
+    {
+        batteryLow_Cnt = 0;
+    }
+    /* 电池实时欠压故障持续存在时累计计数。 */
+    else if (System.fault_real.bit.batteryLow)
+    {
+        batteryLow_Cnt++;
+    }
+
+    /*
+     * 欠压锁存有效、SOC 高于 0.49%，
+     * 且实时欠压计数小于 2000 时尝试强制修正 SOC。
+     *
+     * 首次修正成功后通过 soc_forced 阻止重复执行。
+     * 修正失败时下一次调用仍会继续尝试。
+     */
+    if (System.fault_hold.bit.batteryLow
+    &&  bms_battery.soc_info.soc > 0.49f
+    &&  batteryLow_Cnt < 2000)
     {
         if (!soc_forced)
         {
@@ -485,91 +576,90 @@ void app_logic_fault(void)
     }
     else
     {
-        /* 故障解除后允许下一次欠压重新校正 SOC。 */
+        /* 当前强制修正条件失效时允许后续再次修正。 */
         soc_forced = false;
     }
-	
-	
-	last_hold_batteryLow = System.fault_hold.bit.batteryLow;
-	last_real_batteryLow = System.fault_real.bit.batteryLow;
+
+    /* 保存欠压故障历史状态，用于下一次变化检测。 */
+    last_hold_batteryLow = System.fault_hold.bit.batteryLow;
+    last_real_batteryLow = System.fault_real.bit.batteryLow;
 }
 
 
 /*******************************************************************************
 //  Function   : app_dev_logic
-//  Description: 管理设备电源状态、运行时间及负载输出
+//  Description: 管理设备电源、运行计时及实际负载输出
 //  Param      : None
 //  Return     : None
-//  Others     : 关机时关闭目标负载并累计关机时间；
-//               开机时累计运行时间及风扇、雾化功能使用时间；
-//               检测电源状态变化并重置相关计数及工作模式；
-//               雾化累计运行达到 40 分钟时关闭雾化功能；
-//               临时负载关闭标志有效时优先关闭实际负载输出；
-//               最后同步上一次电源状态
+//  Others     : 关机时关闭目标负载并累计连续关机时间；
+//               开机时累计连续运行及风机、雾化工作时间；
+//               检测电源状态切换并初始化相关计时；
+//               雾化累计运行达到 40 分钟时关闭雾化；
+//               临时负载关闭标志有效时优先关闭实际输出；
+//               最后同步上一周期的设备电源状态
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_dev_logic(void)
 {
     if (System.logic.power == 0)
     {
-        /* 设备关机时关闭风扇及雾化目标模式。 */
+        /* 系统关机时关闭风机及雾化目标工作模式。 */
         System.logic.fan_mode  = FAN_MODE_0;
         System.logic.mist_mode = MIST_MODE_CLOSE;
-
-        /* 累计设备连续关机时间。 */
+		
+		
+        /* 累计连续关机时间。 */
         System.logic.offTimes++;
 
-        /* 检测设备由开机切换至关机。 */
+        /* 设备由开机切换至关机时重置相关计数。 */
         if (System.logic.lastpower != System.logic.power)
         {
-            /* 重新开始统计连续开关机时间。 */
             System.logic.offTimes = 0U;
             System.logic.onTimes  = 0U;
         }
     }
     else
     {
-        /* 累计设备连续开机时间。 */
+        /* 累计连续开机时间。 */
         System.logic.onTimes++;
 
-        /* 检测设备由关机切换至开机。 */
+        /* 设备由关机切换至开机时执行运行状态初始化。 */
         if (System.logic.lastpower != System.logic.power)
         {
-            /* 初始化设备本次开机的目标工作模式。 */
+            /* 初始化本次开机的风机及雾化目标模式。 */
             System.logic.fan_mode  = FAN_MODE_0;
             System.logic.fan_dir   = 0U;
             System.logic.mist_mode = MIST_MODE_CLOSE;
 
-            /* 清除本次运行统计计时。 */
+            /* 清除连续运行及功能累计时间。 */
             System.logic.offTimes  = 0U;
             System.logic.onTimes   = 0U;
             System.logic.fanTimes  = 0U;
             System.logic.mistTimes = 0U;
 
-            /* 请求更新显示状态。 */
-            System.logic.display_flg     = true;
-            if(bms_battery.soc_Init)
+            /* 请求刷新显示内容。 */
+            System.logic.display_flg   = true;
+			System.logic.rouse_bms_key = true;
+
+            /* SOC 已初始化时请求显示电池电量。 */
+            if (bms_battery.soc_Init)
             {
                 System.logic.display_soc_flg = true;
             }
-
         }
 
-        /* 风扇目标档位不为关闭时，累计风扇运行时间。 */
+        /* 风机目标档位不为关闭时累计风机运行时间。 */
         if (System.logic.fan_mode != FAN_MODE_0)
         {
             System.logic.fanTimes++;
         }
 
-        /*
-         * 雾化 PWM 占空比非零时，
-         * 累计雾化实际工作时间。
-         */
+        /* 雾化 PWM 占空比非零时累计雾化工作时间。 */
         if (System.logic.mist_duty != 0)
         {
             System.logic.mistTimes++;
 
-            /* 雾化累计工作达到 40 分钟时关闭雾化。 */
+            /* 雾化累计工作达到 40 分钟后关闭雾化目标模式。 */
             if (System.logic.mistTimes >= 60000 * 40)
             {
                 System.logic.mist_mode = MIST_MODE_CLOSE;
@@ -577,26 +667,25 @@ void app_dev_logic(void)
         }
     }
 
-
     /*
-     * 同步实际负载运行模式。
+     * 同步实际负载输出。
      *
-     * 临时关闭标志有效时，
-     * 优先关闭风扇及雾化输出，不修改应用层目标模式。
+     * load_close_flg 有效时临时关闭风机和雾化，
+     * 不修改应用层保存的目标模式。
      */
-    if (System.logic.load_close_flg)
+    if (System.logic.load_close_flg || System.logic.power == 0)
     {
         fan_set_speedmode(FAN_MODE_0);
         app_mist_setMode(MIST_MODE_CLOSE);
     }
     else
     {
-        /* 根据应用层目标模式更新风扇及雾化输出。 */
+        /* 按应用层目标模式更新风机及雾化实际输出。 */
         fan_set_speedmode(System.logic.fan_mode);
         app_mist_setMode(System.logic.mist_mode);
     }
 
-    /* 更新上一次设备电源状态。 */
+    /* 保存当前电源状态，用于下一次状态切换检测。 */
     System.logic.lastpower = System.logic.power;
 }
 
@@ -606,53 +695,53 @@ void app_dev_logic(void)
 //  Description: 执行应用层设备 1ms 周期控制任务
 //  Param      : None
 //  Return     : None
-//  Others     : 更新风扇及雾化按键事件；
-//               初始化完成后处理风扇档位及雾化模式切换；
-//               更新设备电源及 USB 插入状态；
-//               根据 SOC 及保护锁存状态执行负载限制；
-//               参数恢复完成后同步设备运行模式及计时；
+//  Others     : 更新风机及雾化按键事件；
+//               启动完成后处理风机档位和雾化模式切换；
+//               更新设备电源及 USB 输入状态；
+//               执行低电量限制及保护故障联锁；
+//               根据静态负载状态执行电流校准；
+//               启动完成后更新实际负载及运行时间；
 //               检测运行参数变化并保存至 Flash
 //  Author     : 陈亮 2026-06-06
 *******************************************************************************/
 void app_logic_1ms_task(void)
 {
-    /* 更新风扇及雾化按键事件。 */
+    /* 更新风机及雾化按键状态与事件。 */
     button_event_Update(BUTTON_ITEM_FAN, 2000);
     button_event_Update(BUTTON_ITEM_MIST, 2000);
 
-    /*
-     * 系统启动初始化完成后，
-     * 才允许处理风扇及雾化按键事件。
-     */
-    if (System.logic.save_flg)
+    /* 系统初始化完成后允许处理风机及雾化按键事件。 */
+    if (System.logic.save_flg && bms_battery.soc_Init)
     {
-        /* 处理风扇按键事件。 */
+        /* 处理风机按键事件。 */
         btn_fan_event(botton_getEvent(BUTTON_ITEM_FAN), 200);
 
         /* 处理雾化按键事件。 */
         btn_mist_event(botton_getEvent(BUTTON_ITEM_MIST), 200);
     }
 
-    /* 根据电源键状态更新设备电源标志。 */
+    /* 根据电源键实时状态更新系统电源标志。 */
     btn_power_event();
 
-    /* 更新 USB 插入检测状态。 */
+    /* 更新 USB 输入状态。 */
     usb_in_event();
 
-    /* 根据当前 SOC 执行风扇及雾化功能限制。 */
+    /* 根据电池 SOC 和端电压执行负载限制。 */
     app_dev_limit();
 
-    /* 根据锁存保护故障执行负载联锁控制。 */
+    /* 根据保护状态执行负载联锁及欠压 SOC 修正。 */
     app_logic_fault();
-	
-	app_dev_static_curr_adjust();
+
+    /* 根据设备静态电流条件执行采样校准。 */
+    app_dev_static_curr_adjust();
 
     /*
-     * 系统启动初始化完成后，
-     * 更新设备目标模式、运行计时及持久化参数。
+     * 系统启动及状态恢复完成后，
+     * 才执行实际负载控制和运行参数持久化。
      */
-    if (System.logic.save_flg)
+    if (System.logic.save_flg && bms_battery.soc_Init)
     {
+        /* 更新实际负载输出及设备运行计时。 */
         app_dev_logic();
 
         /* 保存发生变化的设备运行参数。 */
@@ -669,10 +758,10 @@ void app_logic_1ms_task(void)
 //  Param      : None
 //  Return     : None
 //  Others     : 比较相邻两次读取的 USB 输入电压；
-//               当电压下降超过 2V 时标记突降事件；
-//               设备开机且风扇档位不低于 3 档时重置 PWM 渐变；
-//               未检测到突降时复位事件计时器；
-//               突降标志在每次调用时根据电压变化重新计算
+//               电压下降超过 2V 时标记突降事件；
+//               未检测到突降时重置事件计时器；
+//               风机运行档位不低于 3 档且系统开机时，
+//               根据突降标志重新启动 PWM 渐变
 //  Author     : Chen Liang 2026-10-30
 *******************************************************************************/
 static void fan_usb_drop_check(void)
@@ -681,20 +770,20 @@ static void fan_usb_drop_check(void)
     static bool boost_flg = false;
     static timer_base_t _timer_boost = {0};
 
-    /* 判断 USB 输入电压相邻两次读取值是否下降超过 2V。 */
+    /* 检测 USB 电压是否较上一次采样下降超过 2V。 */
     boost_flg = (last_usb_v - bms_battery.usb_in_v) > 2.0;
 
-    /* 保存当前 USB 电压，供下一次检测使用。 */
+    /* 保存当前 USB 输入电压。 */
     last_usb_v = bms_battery.usb_in_v;
 
     if (boost_flg == false)
     {
-        /* 未发生突降时复位事件计时器。 */
+        /* 未检测到本次电压突降时复位事件计时。 */
         timer_base_Rst(&_timer_boost);
     }
     else
     {
-        /* 检查突降事件对应的计时状态。 */
+        /* 突降事件计时超过 200ms 时清除当前标志。 */
         if (timer_base_Count(&_timer_boost) > 200U)
         {
             boost_flg = false;
@@ -702,8 +791,9 @@ static void fan_usb_drop_check(void)
     }
 
     /*
-     * 当设备处于开机状态且风扇运行档位不低于 3 档时，
-     * USB 输入电压突降触发 PWM 渐变重新启动。
+     * 当前存在 USB 电压突降，
+     * 且设备开机、风机档位不低于 3 档时，
+     * 请求重新启动风机 PWM 渐变。
      */
     if (boost_flg && System.logic.power && (System.logic.fan_mode >= FAN_MODE_3))
     {
@@ -712,35 +802,25 @@ static void fan_usb_drop_check(void)
 }
 
 
-/* Variables ---------------------------------------------------------------------------------------------------------*/
-
-/**
- * @brief 电机 ADC 差分滑动窗口实例
- * @note  保存相邻采样差分值、窗口累计值、循环写入索引、
- *        有效采样数量及最近一次 ADC 采样基准。
- */
-motor_diff_t fan_curr_diff;
-
-
 /*******************************************************************************
 //  Function   : motor_diff_rst
-//  Description: 复位电机 ADC 采样差分滑动窗口
+//  Description: 复位电机 ADC 差分滑动窗口
 //  Param      : None
 //  Return     : None
-//  Others     : 清除窗口有效采样数量、差分累计值及写入索引；
-//               读取当前电机 ADC 采样序号及采样值作为新基准；
-//               不清空滑动窗口数组；
-//               后续新采样将逐步重新填满差分窗口
+//  Others     : 清除窗口有效采样数量、累计差分及循环索引；
+//               读取当前电机 ADC 采样序号及采样值作为初始基准；
+//               不清除差分窗口数组；
+//               后续新采样逐步重新填充滑动窗口
 //  Author     : Chen Liang 2026-11-17
 *******************************************************************************/
 void motor_diff_rst()
 {
-    /* 清除窗口累计状态。 */
+    /* 复位滑动窗口运行状态。 */
     fan_curr_diff.count = 0;
     fan_curr_diff.sum   = 0;
     fan_curr_diff.index = 0;
 
-    /* 记录当前 ADC 采样序号及采样值。 */
+    /* 保存当前采样序号及 ADC 值作为差分起点。 */
     fan_curr_diff.lastSeq = get_motor_seq();
     fan_curr_diff.lastVal = get_motor_val();
 }
@@ -748,22 +828,21 @@ void motor_diff_rst()
 
 /*******************************************************************************
 //  Function   : motor_diff_update
-//  Description: 更新电机 ADC 差分滑动窗口并返回累计差分
+//  Description: 更新电机 ADC 差分滑动窗口
 //  Param      : None
-//  Return     : 满窗口差分累计值，窗口未填满时返回 0
-//  Others     : 仅在电机 ADC 采样序号变化时处理新数据；
-//               计算当前采样值与上一次采样值的有符号差分；
+//  Return     : 当前窗口差分累计值，窗口未填满时返回 0
+//  Others     : 仅在 ADC 采样序号发生变化时更新；
+//               计算当前采样与上次采样之间的有符号差分；
 //               窗口未满时直接累计差分值；
 //               窗口已满时移除最旧差分并加入最新差分；
-//               通过循环索引更新窗口数据；
-//               累计值为负表示窗口内 ADC 采样值整体下降
+//               累计值为负表示窗口内采样值整体下降
 //  Author     : Chen Liang 2026-11-17
 *******************************************************************************/
 int motor_diff_update()
 {
     int diff;
 
-    /* 仅在采样序号发生变化时处理新 ADC 数据。 */
+    /* 仅处理 ADC 采样序号发生变化的新数据。 */
     if (fan_curr_diff.lastSeq != get_motor_seq())
     {
         uint16_t val = get_motor_val();
@@ -771,23 +850,23 @@ int motor_diff_update()
         /* 更新最近一次处理的 ADC 采样序号。 */
         fan_curr_diff.lastSeq = get_motor_seq();
 
-        /* 计算当前采样值与上一次采样值之间的差分。 */
+        /* 计算本次采样与上一次采样的有符号差分。 */
         diff = val - fan_curr_diff.lastVal;
 
         if (fan_curr_diff.count < MOTOR_DIFF_WINDOW_MAX)
         {
-            /* 窗口未满时增加有效样本数量并累计差分。 */
+            /* 窗口未填满时累计新差分并增加有效样本数。 */
             fan_curr_diff.count++;
             fan_curr_diff.sum += diff;
         }
         else
         {
-            /* 窗口已满时移除最旧差分，再累加本次差分。 */
+            /* 窗口已满时移除最旧差分并加入新差分。 */
             fan_curr_diff.sum -= fan_curr_diff.window[fan_curr_diff.index];
             fan_curr_diff.sum += diff;
         }
 
-        /* 将本次差分写入循环缓存。 */
+        /* 将本次差分写入循环窗口。 */
         fan_curr_diff.window[fan_curr_diff.index] = diff;
 
         /* 更新循环写入索引。 */
@@ -798,28 +877,28 @@ int motor_diff_update()
         fan_curr_diff.lastVal = val;
     }
 
-    /* 窗口未填满时不返回有效累计结果。 */
+    /* 窗口尚未填满时不返回有效差分结果。 */
     if (fan_curr_diff.count < MOTOR_DIFF_WINDOW_MAX)
     {
         return 0;
     }
 
-    /* 返回当前窗口内的差分累计值。 */
+    /* 返回当前窗口内的累计差分值。 */
     return fan_curr_diff.sum;
 }
 
 
 /*******************************************************************************
 //  Function   : fan_step_fault_handle
-//  Description: 根据电机 ADC 差分检测风扇电流突降异常
+//  Description: 根据电机 ADC 差分检测风机电流突降异常
 //  Param      : None
 //  Return     : None
-//  Others     : 更新电机 ADC 差分滑动窗口；
-//               风扇关闭时清除突降故障及恢复计时器；
-//               风扇 PWM 达到目标值后进行异常检测；
-//               根据雾化运行状态选择不同的故障及恢复阈值；
-//               检测到电流突降时置位故障并重置 PWM 渐变；
-//               差分持续处于恢复区间超过 5s 时清除故障
+//  Others     : 更新电机 ADC 差分窗口；
+//               风机关闭时清除突降故障及相关计时；
+//               PWM 渐变完成后执行电流突降检测；
+//               根据雾化工作状态选择不同阈值；
+//               检测到快速下降时置位故障并重置 PWM 渐变；
+//               差分连续处于恢复区间超过 5s 后清除故障
 //  Author     : Chen Liang 2026-11-17
 *******************************************************************************/
 static void fan_step_fault_handle()
@@ -827,22 +906,23 @@ static void fan_step_fault_handle()
     static timer_base_t _fault_timer    = {0};
     static timer_base_t _recovery_timer = {0};
 
-    /* 更新系统状态中用于判断风扇电流突降的差分累计值。 */
+    /* 更新电机 ADC 差分滑动窗口结果。 */
     System.fan_curr_diff = motor_diff_update();
 
     if (fan.mode == FAN_MODE_0)
     {
-        /* 风扇关闭时清除突降故障及相关计时。 */
+        /* 风机关闭时清除电流突降故障。 */
         System.err.bit.fan_step_err = 0;
 
+        /* 复位故障及恢复计时器。 */
         timer_base_Rst(&_fault_timer);
         timer_base_Rst(&_recovery_timer);
     }
     else
     {
         /*
-         * 仅在风扇 PWM 渐变完成且实际 PWM 达到目标值时，
-         * 执行电机 ADC 差分故障检测。
+         * 仅在 PWM 实际值达到目标值后，
+         * 执行电机采样差分异常检测。
          */
         if (fan.ramp.realPwm == fan.ramp.tagrtPwm)
         {
@@ -850,33 +930,39 @@ static void fan_step_fault_handle()
             bool fault_flg    = 0;
 
             /*
-             * 雾化开启时采用较宽的差分恢复区间，
-             * 避免雾化负载引入的采样波动导致误判。
+             * 根据雾化负载状态选择差分判断阈值。
+             *
+             * 雾化开启时采用较宽的恢复区间，
+             * 降低雾化负载波动对检测结果的影响。
              */
             if (System.logic.mist_duty)
             {
                 recovery_flg = System.fan_curr_diff < 18 && System.fan_curr_diff > -18;
-                fault_flg    = System.fan_curr_diff < -28;
+
+                fault_flg = System.fan_curr_diff < -28;
             }
             else
             {
                 recovery_flg = System.fan_curr_diff < 10 && System.fan_curr_diff > -10;
-                fault_flg    = System.fan_curr_diff < -20;
+
+                fault_flg = System.fan_curr_diff < -20;
             }
 
             /*
-             * 检测到电机 ADC 快速下降时，
-             * 置位风扇突降故障并重新启动 PWM 渐变。
+             * 电机采样差分低于突降阈值时，
+             * 认为存在快速下降异常。
              */
             if (fault_flg)
             {
                 System.err.bit.fan_step_err = 1;
-                fan_pwm_ramp_rst();
+
+                /* 重新启动风机 PWM 渐变。 */
+                //fan_pwm_ramp_rst();
             }
 
             /*
-             * 差分持续处于恢复范围超过 5s 时，
-             * 自动清除风扇突降故障。
+             * 差分保持在恢复区间时累计恢复时间，
+             * 超过 5000ms 后清除突降故障。
              */
             if (recovery_flg)
             {
@@ -897,14 +983,14 @@ static void fan_step_fault_handle()
 
 /*******************************************************************************
 //  Function   : fan_run_fault_check
-//  Description: 检测风扇运行采样异常及故障恢复
+//  Description: 检测风机运行采样异常及故障恢复
 //  Param      : None
 //  Return     : None
-//  Others     : 风扇关闭时清除运行故障及相关计时器；
-//               风扇运行期间持续检查电机 ADC 采样值；
-//               采样值低于 2 且持续超过 5s 时置位故障；
-//               采样恢复到不低于 2 并持续超过 5s 时清除故障；
-//               故障与恢复使用独立计时器
+//  Others     : 风机关闭时清除运行故障并重置相关计时器；
+//               风机运行时检查电机 ADC 采样值；
+//               采样值低于 2 且持续超过 5s 时置位运行故障；
+//               采样恢复至不低于 2 且持续超过 5s 后清除故障；
+//               故障确认与恢复采用独立计时器
 //  Author     : Chen Liang 2026-11-17
 *******************************************************************************/
 static void fan_run_fault_check()
@@ -914,34 +1000,37 @@ static void fan_run_fault_check()
 
     if (fan.mode == FAN_MODE_0)
     {
-        /* 风扇关闭时清除运行故障及相关计时器。 */
+        /* 风机关闭时清除运行异常标志。 */
         System.err.bit.fan_err = 0;
 
+        /* 复位故障及恢复计时器。 */
         timer_base_Rst(&_fault_timer);
         timer_base_Rst(&_recovery_timer);
     }
     else
     {
-        /* 电机 ADC 采样值低于阈值时累计故障持续时间。 */
+        /* 电机 ADC 采样值小于 2 时累计异常持续时间。 */
         if (get_motor_val() < 2)
         {
             if (timer_base_Count(&_fault_timer) > 5000U)
             {
+                /* 异常持续超过 5s 后置位风机运行故障。 */
                 System.err.bit.fan_err = 1;
             }
 
-            /* 异常持续期间重新累计恢复时间。 */
+            /* 异常期间重新累计恢复时间。 */
             timer_base_Rst(&_recovery_timer);
         }
         else
         {
-            /* 采样值恢复正常后累计故障恢复时间。 */
+            /* ADC 采样恢复正常后累计恢复时间。 */
             if (timer_base_Count(&_recovery_timer) > 5000U)
             {
+                /* 连续恢复超过 5s 后清除运行故障。 */
                 System.err.bit.fan_err = 0;
             }
 
-            /* 采样正常期间重新累计故障判断时间。 */
+            /* 正常采样期间重新累计故障确认时间。 */
             timer_base_Rst(&_fault_timer);
         }
     }
@@ -950,77 +1039,74 @@ static void fan_run_fault_check()
 
 /*******************************************************************************
 //  Function   : charge_exti_load_handle
-//  Description: 检测 USB 与 VIN 控制状态变化并临时关闭负载
+//  Description: 根据 USB 与 VIN 控制状态变化临时关闭负载
 //  Param      : None
 //  Return     : None
-//  Others     : 根据 USB 插入状态及 VIN 控制状态生成组合条件；
-//               当组合条件从 true 变为 false 时触发临时负载关闭；
-//               临时关闭标志保持超过 500ms 后自动清除；
-//               实际负载关闭由 app_dev_logic() 执行；
-//               不直接操作 VIN 控制引脚
+//  Others     : 根据 USB 输入与 VIN 控制状态生成组合标志；
+//               组合条件由 true 变为 false 时触发负载临时关闭；
+//               临时关闭时间超过 500ms 后自动恢复；
+//               实际风机及雾化输出由 app_dev_logic() 控制；
+//               不直接修改 VIN 控制引脚状态
 //  Author     : Chen Liang 2026-10-30
 *******************************************************************************/
 void charge_exti_load_handle()
 {
     /*
-     * USB 已插入且 VIN 控制状态为 false 时，
-     * 组合条件成立。
+     * USB 已连接且 VIN 控制为 false 时，
+     * 判定当前组合条件有效。
      */
-    bool charge_flg = System.logic.usb_present && (System.io_real.bit.vin_ctrl == false);
-
+    bool charge_flg =System.logic.usb_present && (System.io_real.bit.vin_ctrl == false);
     static bool last_flg       = false;
     static timer_base_t _timer = {0};
 
-    /* 检测组合条件由成立变为不成立的下降沿。 */
+    /* 检测组合条件由 true 变为 false 的下降沿。 */
     if (!charge_flg && (last_flg != charge_flg))
     {
-        /* 请求临时关闭风扇及雾化负载。 */
+        /* 请求临时关闭风机及雾化输出。 */
         System.logic.load_close_flg = true;
 
-        /* 开始累计临时负载关闭时间。 */
+        /* 重新开始累计负载关闭时间。 */
         timer_base_Rst(&_timer);
     }
 
-    /*
-     * 临时负载关闭标志有效时，
-     * 保持超过 500ms 后自动撤销关闭请求。
-     */
+    /* 临时关闭标志有效时检查持续时间。 */
     if (System.logic.load_close_flg)
     {
         if (timer_base_Count(&_timer) > 500U)
         {
+            /* 超过 500ms 后撤销临时关闭请求。 */
             System.logic.load_close_flg = false;
         }
     }
 
-    /* 保存组合条件，供下一次检测状态变化。 */
+    /* 保存当前组合状态用于下一次边沿检测。 */
     last_flg = charge_flg;
 }
 
 
 /*******************************************************************************
 //  Function   : app_logic_load
-//  Description: 执行风扇运行异常及电源切换负载检测
+//  Description: 执行风机运行异常及电源切换负载检测
 //  Param      : None
 //  Return     : None
-//  Others     : 检测风扇运行采样值异常及故障恢复；
-//               通过 ADC 差分窗口检测风扇电流突降；
-//               检测 USB 输入电压突降并复位风扇 PWM 渐变；
+//  Others     : 检测风机运行采样异常及故障恢复；
+//               检测风机电流快速下降异常；
+//               检测 USB 输入电压突降并重置 PWM 渐变；
 //               检测 USB 与 VIN 状态变化并处理临时负载关闭；
-//               本函数由系统主循环持续调用，不受 1ms 周期限制
+//               由系统主循环调用，不受 1ms 周期任务限制
 //  Author     : Chen Liang 2026-10-30
 *******************************************************************************/
 void app_logic_load(void)
 {
-    /* 检测风扇运行异常及故障恢复。 */
+    /* 检测风机运行故障及恢复条件。 */
     fan_run_fault_check();
 
-    /* 检测风扇 ADC 差分突降异常。 */
+    /* 检测电机 ADC 差分突降异常。 */
     fan_step_fault_handle();
 
-    /* 检测 USB 输入电压突降并处理风扇 PWM 渐变。 */
+    /* 检测 USB 电压突降并处理风机 PWM 渐变。 */
     fan_usb_drop_check();
 
-    /* 检测 USB/VIN 状态变化并处理临时负载关闭。 */
+    /* 检测 USB/VIN 状态变化及临时负载关闭。 */
     charge_exti_load_handle();
 }

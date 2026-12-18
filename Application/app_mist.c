@@ -186,7 +186,7 @@ void app_mist_1ms_task(void)
              * 对应约 1s 输出、约 1s 停止的工作方式。
              */
             System.logic.mist_freq = 150000U;
-            System.logic.mist_duty = Cnt < 1000 ? 300U : 0U;
+            System.logic.mist_duty = Cnt < 1000 ? 0U : 300U;
 
 
             /* 更新脉冲雾化周期计数器。 */
@@ -223,6 +223,7 @@ void app_mist_1ms_task(void)
              * 3. 不修改当前保存的 PWM 频率。
              */
             System.logic.mist_duty = 0U;
+            Cnt = 0;
             break;
         }
     }
@@ -237,8 +238,7 @@ void app_mist_1ms_task(void)
      *
      * 这样可以避免在参数未变化时重复配置 PWM 寄存器。
      */
-    if ((System.logic.mist_freq != old_freq)
-    ||  (System.logic.mist_duty != old_duty))
+    if ((System.logic.mist_freq != old_freq) || (System.logic.mist_duty != old_duty))
     {
         if (bsp_tim16_ch1_pwm_set(System.logic.mist_freq,System.logic.mist_duty) == SUCCESS)
         {

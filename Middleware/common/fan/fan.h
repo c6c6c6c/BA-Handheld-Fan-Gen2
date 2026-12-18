@@ -2,7 +2,7 @@
 /**
  ***********************************************************************************************************************
  * @file    fan.h
- * @brief   风扇控制模块接口，定义风速档位、PWM 缓启动及转速检测状态
+ * @brief   风扇控制模块接口，定义风速档位、PWM 渐变、转速反馈及休眠唤醒状态
  * @author  Leo Chen
  * @version 1.0.0
  * @date    2026-10-12
@@ -14,114 +14,181 @@
 #ifndef _FAN_H_
 #define _FAN_H_
 
+
+/* Includes ----------------------------------------------------------------------------------------------------------*/
+
 #include "main.h"
 #include "bsp_gpio.h"
 
 
 /* Macro -------------------------------------------------------------------------------------------------------------*/
 
+/** 风扇转速反馈超时时间，单位 ms */
+#define FAN_FEEDBACK_DETECT_TIME        (1000)
 
-#define FAN_RAMP_STEP               4    /** PWM 占空比每次调整的步进值 */
-#define FAN_RAMP_STEP_TIME          15   /** PWM 占空比渐变的时间间隔，单位 ms */
+/** 输入捕获脉冲周期的最小有效计数值，对应约 200us */
+#define FAN_FEEDBACK_CAPTURE_VALUE_MIN  (TIM1_SYS_TIMER_FRE / 5000UL)
 
-/** S 曲线计算使用的归一化满量程。 */
-#define FAN_S_CURVE_SCALE           1000U
+/**
+ * @brief 将反馈脉冲周期计数值转换为风扇转速
+ * @param n 相邻有效反馈脉冲之间的定时器计数差值
+ * @note  TIM1_SYS_TIMER_FRE 为输入捕获定时器计数频率。
+ *        默认电机每转产生一个有效反馈脉冲，结果单位 RPM。
+ *        若每转存在多个反馈脉冲，需要根据实际脉冲数修正。
+ *        调用前必须确保 n 不为 0。
+ */
+#define COUNT_TO_SPEED(n)               ((TIM1_SYS_TIMER_FRE * 60UL) / (n))
 
-/** S 曲线调速的最短和最长时间，单位 ms。 */
-#define FAN_S_CURVE_TIME_MIN        300U
 
-#define FAN_START_PWM               350
+#define FAN_RAMP_STEP                   4     /** PWM 线性渐变时每次调整的步进值 */
+#define FAN_RAMP_STEP_TIME              15    /** PWM 线性渐变的调整间隔，单位 ms */
+#define FAN_LAUNCH_TIME                 800   /** 风扇启动阶段时间参数，单位由调用处决定 */
 
-#define FAN_LAUNCH_PWM              400
-#define FAN_LAUNCH_TIME             800
-#define FAN_S_CURVE_TIME_MAX        3000U
+
+#define FAN_S_CURVE_SCALE               1000U /** S 曲线计算使用的归一化满量程 */
+#define FAN_S_CURVE_TIME_MIN            300U  /** S 曲线渐变最短时间，单位 ms */
+#define FAN_START_PWM                   350   /** 风扇启动 PWM 参数 */
+#define FAN_LAUNCH_PWM                  400   /** 风扇启动阶段 PWM 参数 */
+#define FAN_S_CURVE_TIME_MAX            3000U /** S 曲线渐变最长时间，单位 ms */
+
+
+#define FAN_SLEEP_WAIT_TIME             1000U/** 风扇休眠或唤醒等待时间参数 */
 
 /*
  * 电池电压获取接口预留。
- * 后续可根据电池电压动态限制风扇输出功率。
+ * 后续可根据电池电压动态调整风扇输出。
  */
-// #define GetBatteryVoltage()       3550
+// #define GetBatteryVoltage()           3550
 
 
 /* GPIO Control ------------------------------------------------------------------------------------------------------*/
 
 /**
  * @brief 关闭风扇主供电通路
- * @note  FAN_CTRL 输出低电平，断开风机主接地通路；
- *        建议关闭前先将 PWM 占空比设置为 0。
+ * @note  FAN_CTRL 输出低电平。
+ *        根据当前硬件设计，断开风扇主接地通路。
+ *        建议关闭前先将 PWM 输出调整至安全状态。
  */
-#define FAN_CTRL_CLOSE()            LL_GPIO_ResetOutputPin(FAN_CTRL_PORT, FAN_CTRL_PIN)
+#define FAN_CTRL_CLOSE()                LL_GPIO_ResetOutputPin(FAN_CTRL_PORT, FAN_CTRL_PIN)
 
 /**
  * @brief 开启风扇主供电通路
- * @note  FAN_CTRL 输出高电平，接通风机主接地通路；
- *        建议先接通供电通路，再设置 PWM 占空比。
+ * @note  FAN_CTRL 输出高电平。
+ *        根据当前硬件设计，接通风扇主接地通路。
+ *        建议先接通主供电通路，再使能 PWM 输出。
  */
-#define FAN_CTRL_OPEN()             LL_GPIO_SetOutputPin(FAN_CTRL_PORT, FAN_CTRL_PIN)
+#define FAN_CTRL_OPEN()                 LL_GPIO_SetOutputPin(FAN_CTRL_PORT, FAN_CTRL_PIN)
 
 
 /* Typedef -----------------------------------------------------------------------------------------------------------*/
 
 /**
- * @brief 风扇运行档位枚举
- * @note  支持关闭档位及 1~5 档风速控制。
- *        FAN_MODE_TYPE_NUM 用于档位数量统计及有效性检查。
+ * @brief 风扇运行模式枚举
+ * @note  支持关闭模式及五个有效运行模式。
+ *
+ *        枚举按照当前控制程序的内部顺序排列，
+ *        FAN_MODE_5～FAN_MODE_1 对应枚举值 1～5。
+ *
+ *        当前显示模块通过 FAN_MODE_TYPE_NUM - mode
+ *        将内部模式转换为显示档位。
+ *
+ *        FAN_MODE_TYPE_NUM 用于模式数量统计及范围判断，
+ *        不属于实际运行模式。
  */
 typedef enum
 {
-    FAN_MODE_0 = 0,             /**< 0 档，关闭风扇 */
-    FAN_MODE_5,                 /**< 1 档 */
-    FAN_MODE_4,                 /**< 2 档 */
-    FAN_MODE_3,                 /**< 3 档 */
-    FAN_MODE_2,                 /**< 4 档 */
-    FAN_MODE_1,                 /**< 5 档 */
-//  FAN_MODE_BOOST,             /**< 强力模式，暂未启用 */
-    FAN_MODE_TYPE_NUM,          /**< 风扇档位枚举数量 */
+    FAN_MODE_0 = 0,                /**< 关闭风扇，枚举值 0 */
+    FAN_MODE_5,                    /**< 内部运行模式，枚举值 1 */
+    FAN_MODE_4,                    /**< 内部运行模式，枚举值 2 */
+    FAN_MODE_3,                    /**< 内部运行模式，枚举值 3 */
+    FAN_MODE_2,                    /**< 内部运行模式，枚举值 4 */
+    FAN_MODE_1,                    /**< 内部运行模式，枚举值 5 */
+
+    //FAN_MODE_BOOST,               /**< 强力模式，暂未启用 */
+
+    FAN_MODE_TYPE_NUM,             /**< 模式枚举数量，用于范围检查 */
+
 } fan_mode_enum_t;
 
 
 /**
  * @brief 风扇 PWM 渐变控制状态
- * @note  用于记录当前实际 PWM 输出及渐变过程的时间信息，
- *        配合 FAN_RAMP_STEP 和 FAN_RAMP_STEP_TIME 实现平滑加减速。
+ * @note  保存当前 PWM 输出、目标 PWM 及渐变过程计时。
+ *
+ *        支持普通线性步进渐变和 S 曲线渐变。
+ *        具体渐变算法及参数使用方式由 fan.c 实现。
  */
 typedef struct
 {
-    uint16_t realPwm;             /**< 当前实际 PWM 输出值 */
-    uint16_t tagrtPwm;            /**< 当前目标 PWM 输出值 */
+    /* PWM control ---------------------------------------------------------------------------------------------------*/
 
-    uint32_t start_times;        /**< 当前实际 PWM 输出值 */
-    uint32_t times;              /**< PWM 渐变计时值 */
+    uint16_t realPwm;              /**< 当前实际 PWM 输出值 */
+    uint16_t tagrtPwm;             /**< 当前目标 PWM 输出值 */
 
-    uint16_t curveStartPwm;       /**< 本次 S 曲线的起始 PWM */
-    uint16_t curveTargetPwm;      /**< 本次 S 曲线的目标 PWM */
-    uint32_t curveElapsedMs;      /**< 本次 S 曲线已经运行的时间 */
-    uint32_t curveDurationMs;     /**< 本次 S 曲线的总运行时间 */
-    bool     curveActive;         /**< S 曲线调速过程有效标志 */
+    /* Ramp timing ---------------------------------------------------------------------------------------------------*/
+
+    uint32_t start_times;          /**< PWM 渐变启动时刻或起始计时值 */
+    uint32_t times;                /**< PWM 渐变运行计时值 */
+
+    /* S-curve control -----------------------------------------------------------------------------------------------*/
+
+    uint16_t curveStartPwm;        /**< 本次 S 曲线的起始 PWM 值 */
+    uint16_t curveTargetPwm;       /**< 本次 S 曲线的目标 PWM 值 */
+
+    uint32_t curveElapsedMs;       /**< 本次 S 曲线已运行时间，单位 ms */
+    uint32_t curveDurationMs;      /**< 本次 S 曲线总运行时间，单位 ms */
+
+    bool     curveActive;          /**< S 曲线渐变有效标志 */
+
 } fan_ramp_t;
 
 
 /**
- * @brief 风扇运行状态结构体
- * @note  保存当前档位、输入捕获数据、转速检测状态及 PWM 渐变信息。
+ * @brief 风扇运行状态
+ * @note  保存风扇工作模式、转速反馈、输入捕获及 PWM 渐变状态。
+ *
+ *        转速通过 TIM1 输入捕获计算；
+ *        PWM 输出由渐变控制状态决定；
+ *        休眠等待计数用于风扇低功耗切换控制。
  */
 typedef struct
 {
-    fan_mode_enum_t mode;        /**< 当前风扇运行档位 */
+    /* Fan mode ------------------------------------------------------------------------------------------------------*/
 
-    uint32_t nowCapVal;          /**< 当前输入捕获计数值 */
-    uint32_t lastCapVal;         /**< 上一次输入捕获计数值 */
-    uint32_t pulseVal;           /**< 相邻两次捕获的计数差值 */
+    fan_mode_enum_t mode;          /**< 当前风扇运行模式 */
 
-    uint32_t timeout;            /**< 转速反馈检测超时计数值 */
-    uint32_t speed;              /**< 当前计算得到的风扇转速 */
+    /* Feedback capture ----------------------------------------------------------------------------------------------*/
 
-    bool timeoutFlg;             /**< 转速检测超时标志 */
+    uint32_t nowCapVal;            /**< 当前输入捕获计数值 */
+    uint32_t lastCapVal;           /**< 上一次输入捕获计数值 */
+    uint32_t pulseVal;             /**< 相邻两次捕获的计数差值 */
 
-    fan_ramp_t ramp;             /**< 风扇 PWM 平滑加减速状态 */
+    /* Speed detection -----------------------------------------------------------------------------------------------*/
+
+    uint32_t timeout;              /**< 转速反馈超时计数值 */
+    uint32_t speed;                /**< 当前计算的风扇转速，单位 RPM */
+
+    /* Sleep control -------------------------------------------------------------------------------------------------*/
+
+    uint32_t sleep_wait;           /**< 风扇休眠或唤醒等待计数 */
+
+    /* Status flags --------------------------------------------------------------------------------------------------*/
+
+    bool timeoutFlg;               /**< 转速反馈检测超时标志 */
+
+    /* PWM ramp ------------------------------------------------------------------------------------------------------*/
+
+    fan_ramp_t ramp;               /**< 风扇 PWM 渐变控制状态 */
+
 } fan_t;
 
+
+/* External variables ------------------------------------------------------------------------------------------------*/
+
+/** 风扇控制模块全局运行状态 */
 extern fan_t fan;
+
+
 /* Function declarations ---------------------------------------------------------------------------------------------*/
 
 /*******************************************************************************
@@ -129,8 +196,9 @@ extern fan_t fan;
 //  Description: 初始化风扇控制模块
 //  Param      : None
 //  Return     : None
-//  Others     : 初始化档位、转速检测及 PWM 渐变状态；
-//               应在 GPIO 和 TIM1 初始化完成后调用
+//  Others     : 初始化风扇档位、转速反馈及 PWM 渐变状态；
+//               配置风扇初始运行状态；
+//               应在相关 GPIO 和 TIM1 初始化完成后调用
 //  Author     : Chen Liang 2026-10-12
 *******************************************************************************/
 void fan_Init(void);
@@ -141,8 +209,10 @@ void fan_Init(void);
 //  Description: 执行风扇 1ms 周期控制任务
 //  Param      : None
 //  Return     : None
-//  Others     : 用于处理风扇 PWM 渐变、转速反馈超时检测
-//               及周期性运行状态更新
+//  Others     : 更新风扇 PWM 输出及渐变控制；
+//               处理转速反馈超时检测；
+//               根据当前模式更新风扇运行状态；
+//               具体处理顺序由 fan.c 实现决定
 //  Author     : Chen Liang 2026-10-12
 *******************************************************************************/
 void fan_1ms_task(void);
@@ -150,10 +220,12 @@ void fan_1ms_task(void);
 
 /*******************************************************************************
 //  Function   : fan_set_speedmode
-//  Description: 设置风扇目标运行档位
-//  Param      : mode - 目标风速档位，范围 FAN_MODE_0~FAN_MODE_5
+//  Description: 设置风扇目标运行模式
+//  Param      : mode - 目标风扇模式，范围 FAN_MODE_0～FAN_MODE_1
 //  Return     : None
-//  Others     : 设置目标档位后，由风扇周期任务完成相应的输出控制
+//  Others     : 通过内部枚举值选择对应风扇运行档位；
+//               设置目标模式后，由控制模块更新 PWM 输出；
+//               调用时需要保证模式取值有效
 //  Author     : Chen Liang 2026-10-12
 *******************************************************************************/
 void fan_set_speedmode(uint8_t mode);
@@ -161,10 +233,11 @@ void fan_set_speedmode(uint8_t mode);
 
 /*******************************************************************************
 //  Function   : fan_get_speedmode
-//  Description: 获取当前风扇运行档位
+//  Description: 获取当前风扇运行模式
 //  Param      : None
-//  Return     : 当前风扇运行档位，类型为 fan_mode_enum_t
-//  Others     : 可用于显示模块及其他应用逻辑查询风扇状态
+//  Return     : 当前风扇运行模式，类型 fan_mode_enum_t
+//  Others     : 返回风扇内部模式枚举值；
+//               可供应用控制、故障管理及显示模块读取
 //  Author     : Chen Liang 2026-10-12
 *******************************************************************************/
 fan_mode_enum_t fan_get_speedmode(void);
@@ -172,10 +245,11 @@ fan_mode_enum_t fan_get_speedmode(void);
 
 /*******************************************************************************
 //  Function   : fan_get_speed
-//  Description: 获取当前风扇实际转速
+//  Description: 获取当前计算得到的风扇转速
 //  Param      : None
-//  Return     : 当前计算得到的风扇转速
-//  Others     : 转速根据输入捕获反馈计算，具体单位由 fan.c 实现确定
+//  Return     : 当前风扇转速，单位 RPM
+//  Others     : 转速由输入捕获反馈周期换算获得；
+//               具体计算及超时处理由 fan.c 实现
 //  Author     : Chen Liang 2026-10-12
 *******************************************************************************/
 uint32_t fan_get_speed(void);
@@ -186,7 +260,8 @@ uint32_t fan_get_speed(void);
 //  Description: 设置风扇转速反馈超时标志
 //  Param      : None
 //  Return     : None
-//  Others     : 用于标记风扇在规定时间内未检测到有效反馈脉冲
+//  Others     : 标记风扇转速反馈检测超时；
+//               供风扇控制及故障检测逻辑使用
 //  Author     : Chen Liang 2026-10-12
 *******************************************************************************/
 void fan_set_timeoutFlg(void);
@@ -197,20 +272,36 @@ void fan_set_timeoutFlg(void);
 //  Description: 清除风扇转速反馈超时标志
 //  Param      : None
 //  Return     : None
-//  Others     : 用于重新检测到有效反馈脉冲或重新启动检测时清除超时状态
+//  Others     : 清除已有的转速反馈超时状态；
+//               可用于重新启动转速检测或收到有效反馈后复位
 //  Author     : Chen Liang 2026-10-12
 *******************************************************************************/
 void fan_clean_timeoutFlg(void);
 
+
 /*******************************************************************************
 //  Function   : fan_pwm_ramp_rst
-//  Description: 复位风扇 PWM 平滑加减速状态
+//  Description: 复位风扇 PWM 渐变控制状态
 //  Param      : None
 //  Return     : None
-//  Others     : 清零当前实际 PWM 输出值及渐变计时值；
-//               通常在风扇停机时调用
+//  Others     : 复位当前 PWM 渐变过程；
+//               具体是否清零实际 PWM 及目标 PWM，
+//               需要以 fan.c 中的函数实现为准
 //  Author     : Chen Liang 2026-10-23
 *******************************************************************************/
 void fan_pwm_ramp_rst(void);
+
+
+/*******************************************************************************
+//  Function   : fan_sleep_wait
+//  Description: 处理风扇休眠或唤醒等待状态
+//  Param      : None
+//  Return     : None
+//  Others     : 与 FAN_SLEEP_WAIT_TIME 和 sleep_wait 状态配合；
+//               具体计时、状态切换及输出控制由 fan.c 实现
+//  Author     : Chen Liang 2026-10-12
+*******************************************************************************/
+void fan_sleep_wait(void);
+
 
 #endif /* _FAN_H_ */

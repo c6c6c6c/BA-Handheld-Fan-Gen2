@@ -122,8 +122,7 @@ uint32_t CRC32_IEEE_Calculate(const uint8_t *buffer, uint32_t length)
     while (length--)
     {
 #if CRC32_IEEE_USE_TABLE
-        crc32 = (crc32 >> 8U) ^
-                TABLE_CRC32_IEEE[(crc32 ^ *buffer++) & 0xFFU];
+        crc32 = (crc32 >> 8U) ^ TABLE_CRC32_IEEE[(crc32 ^ *buffer++) & 0xFFU];
 #else
         uint8_t bit;
 

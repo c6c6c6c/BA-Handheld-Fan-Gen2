@@ -131,43 +131,27 @@ void app_bms_Init(void)
 void app_bms_key_ctrl(void)
 {
     static timer_base_t _time = {0};
-    static uint8_t lastpower = 0;
 
-    /* 系统关机时不执行后续 KEY 唤醒处理。 */
-    if (System.logic.power == 0)
-    {
-        /* 当前暂不通过 KEY 请求 IP5326 待机。 */
-        //bms_key_Request(BMS_KEY_STANDBY);
-        return;
-    }
-    else
-    {
-        /*
-         * 当前电源状态与上次记录状态相同时，
-         * 请求唤醒 IP5326 并复位周期计时器。
-         */
-        if (lastpower == System.logic.power)
-        {
-            bms_key_Request(BMS_KEY_WAKEUP);
-            timer_base_Rst(&_time);
-        }
-    }
-
-    /* 更新上一次设备电源状态。 */
-    lastpower = System.logic.power;
+	/*
+	 * 当前电源状态与上次记录状态相同时，
+	 * 请求唤醒 IP5326 并复位周期计时器。
+	 */
+	if (System.logic.rouse_bms_key)
+	{
+		System.logic.rouse_bms_key = false;
+		bms_key_Request(BMS_KEY_WAKEUP);
+		timer_base_Rst(&_time);
+	}
 
     /*
      * 周期性执行 IP5326 唤醒请求。
      * 当前电池电流方向判断已注释，不限制充放电状态。
      */
-    // if (bms_battery.current_ma < 0)
-    {
-        if (timer_base_Count(&_time) > 3000U)
-        {
-            bms_key_Request(BMS_KEY_WAKEUP);
-            timer_base_Rst(&_time);
-        }
-    }
+	if (timer_base_Count(&_time) > 3000U)
+	{
+		bms_key_Request(BMS_KEY_WAKEUP);
+		timer_base_Rst(&_time);
+	}
 }
 
 
