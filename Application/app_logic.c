@@ -131,7 +131,7 @@ void btn_fan_event(button_event_t event, uint16_t triggerInterval)
         case BUTTON_EVENT_LONG_PRESS_HOLD:
         {
             /* 长按期间请求刷新显示状态。 */
-            System.logic.display_flg = true;
+            System.logic.highlight_flg = true;
 
             /* 累计长按保持事件次数，到达阈值后清零。 */
             if (++Cnt >= triggerInterval)
@@ -162,7 +162,8 @@ void btn_fan_event(button_event_t event, uint16_t triggerInterval)
             //System.logic.fan_mode %= FAN_MODE_TYPE_NUM;
 
             /* 通知显示模块刷新风机档位。 */
-            System.logic.display_flg = true;
+            System.logic.highlight_flg = true;
+            System.logic.display_usb_pass_state = 1;
 
             break;
         }
@@ -199,7 +200,7 @@ void btn_mist_event(button_event_t event, uint16_t triggerInterval)
         case BUTTON_EVENT_LONG_PRESS_HOLD:
         {
             /* 长按期间请求刷新显示状态。 */
-            System.logic.display_flg = true;
+            System.logic.highlight_flg = true;
 
             /* 累计长按保持事件次数。 */
             if (++Cnt >= triggerInterval)
@@ -226,7 +227,8 @@ void btn_mist_event(button_event_t event, uint16_t triggerInterval)
             System.logic.mist_mode %= MIST_MODE_NUM;
 
             /* 通知显示模块刷新雾化状态。 */
-            System.logic.display_flg = true;
+            System.logic.highlight_flg = true;
+            System.logic.display_usb_pass_state = 1;
 
             break;
         }
@@ -323,9 +325,9 @@ void btn_power_event(void)
 *******************************************************************************/
 void usb_in_event(void)
 {
-    static bool last_usb           = false;
-    static bool display_flg        = false;
-    static timer_base_t _timer     = {0};
+    static bool last_usb       = false;
+    static bool highlight_flg  = false;
+    static timer_base_t _timer = {0};
 
     /* 读取当前 USB 输入检测状态。 */
     System.logic.usb_present = BMS_IO_USB_IS_PRESENT();
@@ -333,18 +335,19 @@ void usb_in_event(void)
     /* 检测 USB 输入状态是否发生变化。 */
     if (last_usb != System.logic.usb_present)
     {
-        display_flg = true;
-        last_usb    = System.logic.usb_present;
+        highlight_flg = true;
+        last_usb      = System.logic.usb_present;
     }
 
     /* USB 状态发生变化后等待显示刷新延时。 */
-    if (display_flg)
+    if (highlight_flg)
     {
         if (timer_base_Count(&_timer) > 20)
         {
-            System.logic.display_flg = true;
-            display_flg = false;
+            System.logic.highlight_flg = true;
+            highlight_flg              = false;
         }
+        System.logic.display_usb_pass_state = 1;
     }
     else
     {
@@ -454,7 +457,7 @@ void app_dev_limit(void)
 	if(bms_battery.soc_Init == false){return;}
 
     /* 电池 SOC 过低或限制标志有效时关闭负载。 */
-    if (bms_battery.soc_info.soc < 0.5 || System.logic.limit_update)
+    if (bms_battery.soc_info.soc < APP_LOGIC_CLOSE_LOADER_SOC || System.logic.limit_update)
     {
         System.logic.mist_mode = MIST_MODE_CLOSE;
         System.logic.fan_mode  = FAN_MODE_0;
@@ -472,27 +475,31 @@ void app_dev_limit(void)
      */
     if (System.logic.power == false || bms_battery.current_ma > 50)
     {
-        System.logic.limit_update = false;
+        //System.logic.limit_update = false;
     }
-	
-	if(fan.ramp.realPwm == fan.ramp.tagrtPwm
-	&& System.logic.fan_mode > FAN_MODE_0 
-	&& System.logic.fan_mode < FAN_MODE_TYPE_NUM
-	&& bms_battery.current_ma < 0
-	&& bms_battery.current_ma > -850)
-	{
-		smallCurrCnt++;
-	}
-	else
-	{
-		smallCurrCnt = 0;
-	}
-	
+
+    if(fan.ramp.realPwm == fan.ramp.tagrtPwm
+    && System.logic.fan_mode    > FAN_MODE_0 
+    && System.logic.fan_mode    < FAN_MODE_TYPE_NUM
+    && bms_battery.current_ma   < 0
+    && bms_battery.current_ma   > -700
+    && bms_battery.soc_info.soc < 10)
+    {
+        smallCurrCnt++;
+    }
+    else
+    {
+        smallCurrCnt = 0;
+    }
 
     /* 电池电压低于 3.05V 时设置负载限制标志。 */
     if (bms_battery.voltage_v < 3.05 || smallCurrCnt > 2)
     {
-        System.logic.limit_update = true;
+        //System.logic.limit_update = true;
+        if(bms_battery.soc_info.soc >= APP_LOGIC_CLOSE_LOADER_SOC)
+        {
+            bms_soc_force_set(&bms_battery, 0.49f);
+        }
     }
 }
 
@@ -566,7 +573,7 @@ void app_logic_fault(void)
      * 修正失败时下一次调用仍会继续尝试。
      */
     if (System.fault_hold.bit.batteryLow
-    &&  bms_battery.soc_info.soc > 0.49f
+    &&  bms_battery.soc_info.soc >= APP_LOGIC_CLOSE_LOADER_SOC
     &&  batteryLow_Cnt < 2000)
     {
         if (!soc_forced)
@@ -628,7 +635,6 @@ void app_dev_logic(void)
         {
             /* 初始化本次开机的风机及雾化目标模式。 */
             System.logic.fan_mode  = FAN_MODE_0;
-            System.logic.fan_dir   = 0U;
             System.logic.mist_mode = MIST_MODE_CLOSE;
 
             /* 清除连续运行及功能累计时间。 */
@@ -638,14 +644,7 @@ void app_dev_logic(void)
             System.logic.mistTimes = 0U;
 
             /* 请求刷新显示内容。 */
-            System.logic.display_flg   = true;
-			System.logic.rouse_bms_key = true;
-
-            /* SOC 已初始化时请求显示电池电量。 */
-            if (bms_battery.soc_Init)
-            {
-                System.logic.display_soc_flg = true;
-            }
+            System.logic.highlight_flg = true;
         }
 
         /* 风机目标档位不为关闭时累计风机运行时间。 */

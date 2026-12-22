@@ -24,6 +24,14 @@
 #define APP_DISPLAY_FAULT_BLINK_MS    500U
 #define APP_DISPLAY_FAULT_CHAR        15U
 
+typedef enum
+{
+    APP_DISPLAY_CLOSE,
+    APP_DISPLAY_FUNC,
+    APP_DISPLAY_SOC_BLINK_QUICK,
+    APP_DISPLAY_SOC_BLINK_SLOW,
+}display_state_t;
+
 
 /* Typedef -----------------------------------------------------------------------------------------------------------*/
 

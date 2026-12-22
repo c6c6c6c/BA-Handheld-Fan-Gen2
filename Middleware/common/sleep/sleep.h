@@ -38,7 +38,7 @@
  *
  *        低电量休眠前由应用层保存 BMS 数据。
  */
-#define SYSTEM_SLEEP_LOW_BATTERY_DELAY_TIME  (10000U)
+#define SYSTEM_SLEEP_LOW_BATTERY_DELAY_TIME  (2000U)
 
 /**
  * @brief 系统开机无负载休眠等待时间

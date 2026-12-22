@@ -32,7 +32,19 @@
  *        窗口未填满时，motor_diff_update() 返回 0；
  *        窗口填满后，返回窗口内的差分累计值。
  */
-#define MOTOR_DIFF_WINDOW_MAX  10U
+#define MOTOR_DIFF_WINDOW_MAX      10U
+
+
+
+/**
+ * @brief 电机 ADC 采样差分滑动窗口长度
+ * @note  单位为有效采样点数量。
+ *        当前窗口包含 10 组相邻采样差分值。
+ *
+ *        窗口未填满时，motor_diff_update() 返回 0；
+ *        窗口填满后，返回窗口内的差分累计值。
+ */
+#define APP_LOGIC_CLOSE_LOADER_SOC  0.50f
 
 
 /* Typedef -----------------------------------------------------------------------------------------------------------*/
@@ -51,36 +63,35 @@ typedef struct
 {
     /* Device status --------------------------------------------------------------------------------------------------*/
 
-    fan_mode_enum_t  fan_mode;       /**< 当前风扇档位，FAN_MODE_0 表示关闭 */
-    mist_mode_enum_t mist_mode;      /**< 当前雾化工作模式，对应 MIST_MODE_* 枚举 */
-    bool             power;          /**< 当前设备电源状态，true=开机，false=关机 */
-    bool             usb_present;    /**< USB 插入状态，true=已插入，false=未插入 */
+    fan_mode_enum_t  fan_mode;               /**< 当前风扇档位，FAN_MODE_0 表示关闭 */
+    mist_mode_enum_t mist_mode;              /**< 当前雾化工作模式，对应 MIST_MODE_* 枚举 */
+    bool             power;                  /**< 当前设备电源状态，true=开机，false=关机 */
+    bool             usb_present;            /**< USB 插入状态，true=已插入，false=未插入 */
 
-    uint8_t          fan_dir;        /**< 风扇调档方向，0=加档，1=减档 */
-    bool             lastpower;      /**< 上一次电源状态，用于检测开关机状态变化 */
+    bool             lastpower;              /**< 上一次电源状态，用于检测开关机状态变化 */
 
     /* Mist PWM -------------------------------------------------------------------------------------------------------*/
 
-    uint32_t         mist_freq;      /**< 雾化片目标 PWM 频率，单位 Hz */
-    uint16_t         mist_duty;      /**< 雾化片目标 PWM 占空比参数，具体比例由底层驱动定义 */
+    uint32_t         mist_freq;              /**< 雾化片目标 PWM 频率，单位 Hz */
+    uint16_t         mist_duty;              /**< 雾化片目标 PWM 占空比参数，具体比例由底层驱动定义 */
 
     /* Runtime statistics ---------------------------------------------------------------------------------------------*/
 
-    uint32_t         onTimes;        /**< 本次连续开机时间计数，按 1ms 周期累计 */
-    uint32_t         offTimes;       /**< 本次连续关机时间计数，按 1ms 周期累计 */
-    uint32_t         mistTimes;      /**< 雾化有效运行时间计数，按 1ms 周期累计 */
-    uint32_t         fanTimes;       /**< 风机有效运行时间计数，按 1ms 周期累计 */
+    uint32_t         onTimes;                /**< 本次连续开机时间计数，按 1ms 周期累计 */
+    uint32_t         offTimes;               /**< 本次连续关机时间计数，按 1ms 周期累计 */
+    uint32_t         mistTimes;              /**< 雾化有效运行时间计数，按 1ms 周期累计 */
+    uint32_t         fanTimes;               /**< 风机有效运行时间计数，按 1ms 周期累计 */
 
     /* Control flags --------------------------------------------------------------------------------------------------*/
 
-    bool             display_flg;        /**< 显示刷新触发标志，用于恢复显示亮度等操作 */
-    bool             display_soc_flg;    /**< 显示soc标志，用于显示soc */
-    bool             save_flg;           /**< 系统参数恢复完成标志，允许执行正常逻辑及持久化保存 */
-    bool             load_close_flg;     /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
-	bool             limit_update;       /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
-	bool             rouse_bms_key;      /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
+    bool             highlight_flg;          /**< 显示刷新触发标志，用于恢复显示亮度等操作 */
+    bool             save_flg;               /**< 系统参数恢复完成标志，允许执行正常逻辑及持久化保存 */
+    bool             load_close_flg;         /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
+	bool             limit_update;           /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
+	bool             rouse_bms_key;          /**< 临时负载关闭标志，置位期间关闭风机及雾化输出 */
 	
-	uint16_t         sleep_fast_display; /**< 睡眠唤醒后快速唤醒屏幕标志 */
+    uint8_t          display_usb_pass_state; /**< 显示soc标志，用于显示soc */
+	uint16_t         sleep_fast_display;     /**< 睡眠唤醒后快速唤醒屏幕标志 */
 } app_logic_t;
 
 

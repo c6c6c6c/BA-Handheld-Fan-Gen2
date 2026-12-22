@@ -177,7 +177,7 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
     static protect_fault_t result = {0};                        /* 经防抖及恢复延时处理后的保持故障位域。 */
     const  uint32_t fault_detect_list[PROTECT_FAULT_NUM] =      /* 各故障位的连续恢复确认计数器。 */
     {
-        100,                     
+        PROTECT_DETECT_TIME_MS,                     
         PROTECT_DETECT_TIME_MS,
         PROTECT_DETECT_TIME_MS,
         PROTECT_DETECT_TIME_MS,

@@ -100,8 +100,9 @@ void app_bms_Save(void)
 void app_bms_Init(void)
 {
     /* 绑定电池配置参数并清除 SOC 初始化标志。 */
-    bms_battery.configInfo = &battery_config;
-    bms_battery.soc_Init   = false;
+    bms_battery.configInfo     = &battery_config;
+    bms_battery.soc_Init       = false;
+    System.logic.rouse_bms_key = true;
 
     /* 恢复 Flash 保存的电池历史数据。 */
     app_bms_Restore();
@@ -245,8 +246,9 @@ void app_bms_soc_update(uint16_t curr_adc)
                 }
 
                 /* 标记 SOC 初始化完成并清除睡眠恢复状态。 */
-                bms_battery.soc_Init = true;
-                System.soc_sleep     = false;
+                bms_battery.soc_Init       = true;
+                System.soc_sleep           = false;
+                System.logic.highlight_flg = true;
                 Cnt = 0;
             }
         }
@@ -303,7 +305,7 @@ double battery_current(const double adcValue[BMS_ADC_NUM])
     /* 根据设备电源及显示状态估算系统基础负载电流。 */
     if (System.logic.power)
     {
-        bms_battery.system_current_ma = System.logic.display_flg ? 48 : 24;
+        bms_battery.system_current_ma = System.logic.highlight_flg ? 48 : 24;
     }
     else
     {

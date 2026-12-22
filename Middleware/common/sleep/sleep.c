@@ -111,7 +111,7 @@ static void sleep_power_off_handle(void)
 static void sleep_low_battery_handle(void)
 {
     /* 判断当前电池电量、USB 输入及 SOC 初始化状态。 */
-    bool state = (bms_battery.soc_info.soc < 0.5)
+    bool state = (bms_battery.soc_info.soc < APP_LOGIC_CLOSE_LOADER_SOC)
               && (System.logic.usb_present == 0U)
               && bms_battery.soc_Init;
 
@@ -152,14 +152,14 @@ static void sleep_non_loader_handle(void)
 {
     /* 检测设备开机无负载及相关按键、显示状态。 */
     bool state =
-        (System.logic.power == 1U)                              &&
-        (bms_battery.soc_info.soc >= 0.5)                       &&
-        (System.logic.fan_mode == FAN_MODE_0)                   &&
-        (System.logic.mist_mode == MIST_MODE_CLOSE)             &&
-        (botton_getCurrState(BUTTON_ITEM_FAN) != BUTTON_PRESS)  &&
-        (botton_getCurrState(BUTTON_ITEM_MIST) != BUTTON_PRESS) &&
-        (System.logic.usb_present == 0U)                        &&
-        (System.logic.display_soc_flg == false)                 &&
+         0                                                       &&
+        (System.logic.power == 1U)                               &&
+        (bms_battery.soc_info.soc >= APP_LOGIC_CLOSE_LOADER_SOC) &&
+        (System.logic.fan_mode  == FAN_MODE_0)                   &&
+        (System.logic.mist_mode == MIST_MODE_CLOSE)              &&
+        (botton_getCurrState(BUTTON_ITEM_FAN)  != BUTTON_PRESS)  &&
+        (botton_getCurrState(BUTTON_ITEM_MIST) != BUTTON_PRESS)  &&
+        (System.logic.usb_present == 0U)                         &&
         (bms_battery.soc_Init);
 
     /* 满足开机无负载休眠条件且尚未触发休眠。 */
@@ -356,7 +356,6 @@ static void sleep_rouse_rule(void)
                     {
                         if (bms_battery.soc_info.soc >= 0.5)
                         {
-                            System.logic.display_soc_flg = true;
                             System.logic.limit_update    = false;
                         }
                     }
@@ -807,7 +806,7 @@ void sleep_1ms_task(void)
         bms_battery.soc_Init = false;
 
         /* 请求应用层刷新唤醒后的显示状态。 */
-        System.logic.display_flg   = true;
+        System.logic.highlight_flg = true;
 		System.logic.rouse_bms_key = true;
 
         /* 清除全部休眠触发标志。 */
