@@ -492,7 +492,7 @@ static double bms_soc_discharge_efficiency(const battery_config_t *config, batte
     /* 防止倍率为零或负值。 */
     if (discharge_efficiency <= 0)
     {
-        discharge_efficiency = 0.0001;
+        discharge_efficiency = 0.0000;
     }
 
     return discharge_efficiency;
@@ -532,7 +532,7 @@ static double bms_soc_charge_efficiency(
     /* 防止倍率为零或负值。 */
     if (charge_efficiency <= 0)
     {
-        charge_efficiency = 0.0001;
+        charge_efficiency = 0.0000;
     }
 	
 

@@ -108,7 +108,7 @@ static bool app_factory_fan_test(void)
     switch (factory_test.fan_state)
     {
         case 0:
-            factory_test.fan_mode   = FAN_MODE_1;
+            factory_test.fan_mode  = FAN_MODE_1;
             factory_test.fan_state = 1;
         break;
         case 1:
@@ -119,7 +119,11 @@ static bool app_factory_fan_test(void)
             }
         break;
         case 2:
-            if (timer_base_Count(&_timer) > FACTORY_TEST_FAN_RUN_TIME_MS)
+			if(fan.ramp.realPwm != fan.ramp.tagrtPwm)
+			{
+				factory_test.fan_state = 1;
+			}
+            else if (timer_base_Count(&_timer) > FACTORY_TEST_FAN_RUN_TIME_MS)
             {
                 factory_test.fan_state = 3;
             }

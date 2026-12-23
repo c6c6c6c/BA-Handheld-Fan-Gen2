@@ -405,7 +405,7 @@ void app_dev_static_curr_adjust(void)
     if ((System.logic.mist_mode == MIST_MODE_CLOSE)
     &&  (System.logic.fan_mode == FAN_MODE_0)
     &&  (System.logic.usb_present == false || (System.logic.usb_present && System.io_real.bit.vin_ctrl))
-    &&  (bms_battery.current_ma < -100)
+    &&  !(bms_battery.current_ma < 0 && bms_battery.current_ma > -100)
     &&  (diff_current_ma < 50))
     {
         /* 累计连续满足静态电流校准条件的次数。 */

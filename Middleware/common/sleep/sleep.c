@@ -796,6 +796,10 @@ void sleep_1ms_task(void)
         /* 风机睡眠等待。 */
         fan_sleep_wait();
 		
+		/* 复位故障。 */
+		app_protect_reset();
+		
+		/* 强制输出 Vout-5V。 */
 		bms_key_Init();
         /*
          * 标记本次 SOC 初始化属于睡眠恢复。
