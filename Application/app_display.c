@@ -25,6 +25,7 @@
 
 #include "app_display.h"
 #include "timer_base.h"
+#include "app_factory_test.h"
 
 #ifdef APP_PROJECT
 #include "app_system.h"
@@ -374,6 +375,10 @@ static void app_display_func(void)
     {
         app_display_fanmode(FAN_MODE_0);
     }
+	
+
+	display.bit.cooling = 0U;
+	
 }
 
 
@@ -423,6 +428,65 @@ static void app_display_close(void)
     app_display_showNum(0U, false);
 }
 
+/*******************************************************************************
+//  Function   : app_display_close
+//  Description: 清除数字及全部功能图标显示
+//  Param      : None
+//  Return     : None
+//  Others     : 关闭风机、雾化、制冷及百分比图标；
+//               清空数码管数字缓存；
+//               不修改 AiP650E 显示使能及亮度配置
+//  Author     : Chen Liang 2026-10-27
+*******************************************************************************/
+static void app_display_factory_test(void)
+{
+	static timer_base_t _timer = {0};
+	if(!factory_test.enter_flg)
+	{
+		timer_base_Rst(&_timer);
+		return;
+	}
+
+	display.bit.percentageIcon = false;
+    display.bit.fanIcon        = true;
+    display.bit.mist           = (System.logic.mist_duty != 0U) || (factory_test.mist_mode == MIST_MODE_CONTINUE);
+
+    /* 更新风机档位数字。 */
+    if (factory_test.fan_mode > FAN_MODE_0 && factory_test.fan_mode < FAN_MODE_TYPE_NUM)
+    {
+        app_display_fanmode(FAN_MODE_TYPE_NUM - factory_test.fan_mode);
+    }
+    else
+    {
+        app_display_fanmode(FAN_MODE_0);
+    }
+	
+	
+	switch(factory_test.result)
+	{
+		case FACTORY_RESULT_WAIT:
+			display.bit.cooling = 2U;
+			if (timer_base_Count(&_timer) > 500)
+			{
+				display.bit.cooling = 0U;
+				if (timer_base_Count(&_timer) > 1000)
+				{
+					timer_base_Rst(&_timer);
+				}
+			}
+			
+		break;
+			
+		case FACTORY_RESULT_FAULT:
+			display.bit.cooling = 1U;
+		break;
+			
+		case FACTORY_RESULT_PASS:
+			display.bit.cooling = 2U;
+		break;
+	}
+
+}
 
 /*******************************************************************************
 //  Function   : app_display_logic
@@ -448,7 +512,11 @@ static void app_display_logic(void)
     /*
      * 根据系统电源及运行状态确定显示内容。
      */
-    if (System.logic.power)
+	if(factory_test.enter_flg)
+	{
+		state = APP_DISPLAY_FUNC;
+	}
+    else if (System.logic.power)
     {
         /* 低电量或负载限制优先显示 SOC。 */
         if (power_off_low_battery_detection())
@@ -535,6 +603,7 @@ static void app_display_logic(void)
         {
             /* 显示风机档位及功能图标。 */
             app_display_func();
+			app_display_factory_test();
             break;
         }
 
@@ -737,7 +806,7 @@ static void app_display_fault(void)
     }
 
     /* 获取当前有效故障状态。 */
-    curr_fault = app_display_faultCode();
+	curr_fault = factory_test.enter_flg ? app_factory_test_faultCode() : app_display_faultCode();
 
     /* 获取本轮新增故障位。 */
     new_fault = curr_fault & (uint8_t)(~last_fault);

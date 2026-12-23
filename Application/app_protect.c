@@ -15,9 +15,20 @@
 #include "app_protect.h"
 #include "app_bms.h"
 #include "app_system.h"
+#include <string.h>
 
 
 /* Private variables -------------------------------------------------------------------------------------------------*/
+
+/** 故障确认及恢复处理的全部运行状态。 */
+typedef struct
+{
+    uint32_t fault_detect_cnt[PROTECT_FAULT_NUM];
+    uint32_t fault_recover_cnt[PROTECT_FAULT_NUM];
+    protect_fault_t result;
+} protect_hold_state_t;
+
+static protect_hold_state_t protect_hold_state = {0};
 
 
 /* Private functions -------------------------------------------------------------------------------------------------*/
@@ -122,7 +133,7 @@ static bool protect_tempHigh_check()
 {
 	if(PROTECT_TEMP_HIGH_DECI_C <= 0) return false;
 		
-	if(System.fault_real.bit.tempHigh  == false && System.ntc_temp  >= PROTECT_TEMP_HIGH_DECI_C)
+	if(System.fault_real.bit.tempHigh == false && System.ntc_temp  >= PROTECT_TEMP_HIGH_DECI_C)
 	{
 		return true;
 	}
@@ -172,10 +183,7 @@ static bool protect_currentHigh_check()
 static protect_fault_t app_protect_hold(const protect_fault_t *real)
 {
    
-    static uint32_t fault_detect_cnt[PROTECT_FAULT_NUM]  = {0U};/* 各故障位的连续触发确认计数器。 */
-    static uint32_t fault_recover_cnt[PROTECT_FAULT_NUM] = {0U};/* 各故障位的连续恢复确认计数器。 */
-    static protect_fault_t result = {0};                        /* 经防抖及恢复延时处理后的保持故障位域。 */
-    const  uint32_t fault_detect_list[PROTECT_FAULT_NUM] =      /* 各故障位的连续恢复确认计数器。 */
+    static const uint32_t fault_detect_list[PROTECT_FAULT_NUM] = /* 各故障位的触发确认时间。 */
     {
         PROTECT_DETECT_TIME_MS,                     
         PROTECT_DETECT_TIME_MS,
@@ -196,22 +204,16 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
      */
     if (real == 0)
     {
-        result.data = 0U;
+        memset(&protect_hold_state, 0, sizeof(protect_hold_state));
 
-        for (i = 0U; i < PROTECT_FAULT_NUM; i++)
-        {
-            fault_detect_cnt[i]  = 0U;
-            fault_recover_cnt[i] = 0U;
-        }
-
-        return result;
+        return protect_hold_state.result;
     }
 
     /* 依次处理每个故障位，各故障位独立计时。 */
     for (i = 0U; i < PROTECT_FAULT_NUM; i++)
     {
         /* 获取当前保持故障状态及实时故障状态。 */
-        uint8_t result_bit = GETBIT(result.data, i);
+        uint8_t result_bit = GETBIT(protect_hold_state.result.data, i);
         uint8_t real_bit   = GETBIT(real->data, i);
 
         /*
@@ -222,7 +224,7 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
         if (real_bit)
         {
             /* 故障重新出现时，立即清零恢复计数器。 */
-            fault_recover_cnt[i] = 0U;
+            protect_hold_state.fault_recover_cnt[i] = 0U;
 
             /*
              * 当前故障尚未进入保持状态：
@@ -232,17 +234,17 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
              */
             if (!result_bit)
             {
-                if (fault_detect_cnt[i] < fault_detect_list[i])
+                if (protect_hold_state.fault_detect_cnt[i] < fault_detect_list[i])
                 {
-                    fault_detect_cnt[i]++;
+                    protect_hold_state.fault_detect_cnt[i]++;
                 }
                 else
                 {
                     /* 故障确认完成，置位对应保持故障。 */
-                    SETBIT(result.data, i);
+                    SETBIT(protect_hold_state.result.data, i);
 
                     /* 清除该故障的触发确认计数。 */
-                    fault_detect_cnt[i] = 0U;
+                    protect_hold_state.fault_detect_cnt[i] = 0U;
                 }
             }
             else
@@ -252,7 +254,7 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
                  *
                  * 无须继续累计触发确认次数。
                  */
-                fault_detect_cnt[i] = 0U;
+                protect_hold_state.fault_detect_cnt[i] = 0U;
             }
         }
         /*
@@ -263,7 +265,7 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
         else
         {
             /* 实时故障消失后，立即清零触发确认计数。 */
-            fault_detect_cnt[i] = 0U;
+            protect_hold_state.fault_detect_cnt[i] = 0U;
 
             /*
              * 保持故障仍处于置位状态：
@@ -273,17 +275,17 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
              */
             if (result_bit)
             {
-                if (fault_recover_cnt[i] < PROTECT_RECOVER_TIME_MS)
+                if (protect_hold_state.fault_recover_cnt[i] < PROTECT_RECOVER_TIME_MS)
                 {
-                    fault_recover_cnt[i]++;
+                    protect_hold_state.fault_recover_cnt[i]++;
                 }
                 else
                 {
                     /* 故障恢复完成，清除对应保持故障。 */
-                    CLRBIT(result.data, i);
+                    CLRBIT(protect_hold_state.result.data, i);
 
                     /* 清除该故障的恢复确认计数。 */
-                    fault_recover_cnt[i] = 0U;
+                    protect_hold_state.fault_recover_cnt[i] = 0U;
                 }
             }
             else
@@ -294,13 +296,13 @@ static protect_fault_t app_protect_hold(const protect_fault_t *real)
                  * 当前故障位处于正常状态，
                  * 清除恢复确认计数器。
                  */
-                fault_recover_cnt[i] = 0U;
+                protect_hold_state.fault_recover_cnt[i] = 0U;
             }
         }
     }
 
     /* 返回最终保持故障状态。 */
-    return result;
+    return protect_hold_state.result;
 }
 
 
@@ -376,6 +378,24 @@ static void app_protect_check(void)
 
 
 /* Exported functions ------------------------------------------------------------------------------------------------*/
+
+/*******************************************************************************
+//  Function   : app_protect_reset
+//  Description: 复位软件保护的全部运行状态
+//  Param      : None
+//  Return     : None
+//  Others     : 清除所有故障触发计数、恢复计数及内部保持状态；
+//               同步清除系统实时故障及保持故障，保护配置保持不变；
+//               应与 app_protect_task() 在同一任务上下文中调用；
+//               复位后仍存在的故障将从下一次检测开始重新确认
+*******************************************************************************/
+void app_protect_reset(void)
+{
+    (void)app_protect_hold(0);
+    System.fault_real.data = 0U;
+    System.fault_hold.data = 0U;
+}
+
 
 /*******************************************************************************
 //  Function   : app_protect_task

@@ -20,6 +20,7 @@
 #include "app_display.h"
 #include "app_logic.h"
 #include "app_mist.h"
+#include "app_factory_test.h"
 
 #include "bms.h"
 
@@ -264,6 +265,8 @@ void system_run(void)
 
         /* 执行系统应用层功能控制逻辑。 */
         app_logic_1ms_task();
+		
+		app_factory_test_run();
 		
 		/* 系统保护控制逻辑。 */
 		app_protect_task();

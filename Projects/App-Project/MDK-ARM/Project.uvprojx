@@ -718,6 +718,11 @@
               <FileType>1</FileType>
               <FilePath>..\..\..\Application\app_io_ctrl.c</FilePath>
             </File>
+            <File>
+              <FileName>app_factory_test.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\..\Application\app_factory_test.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
